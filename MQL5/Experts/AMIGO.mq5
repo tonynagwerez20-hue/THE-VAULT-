@@ -121,6 +121,7 @@ ExternalContext g_ext;
 MarketSnapshot  g_snap;
 FeatureSnapshot g_feat;
 bool            g_risk_admission_ready = false;
+bool            g_config_invalid = false;
 
 //--- Order-Flow Engine Instances
 CAM_ProxyVWAP       g_vwap_engine;
@@ -195,16 +196,17 @@ void CommitFlowOpportunityDiagnostics(const MqlRates &closed_rate[],
 //+------------------------------------------------------------------+
 int OnInit()
 {
-   if(InpTIBThreshold<=0) return INIT_PARAMETERS_INCORRECT;
-   if(InpProxyBinCount<4 || InpProxyBinCount>200) return INIT_PARAMETERS_INCORRECT;
+   g_config_invalid=false;
+   if(InpTIBThreshold<=0) g_config_invalid=true;
+   if(InpProxyBinCount<4 || InpProxyBinCount>200) g_config_invalid=true;
    g_tib.Reset(InpTIBThreshold);
-   if(InpDailyLossPct!=2.0 || InpMaxAllowedDistortion<1.0 || InpMaxAllowedDistortion>5.0) return INIT_PARAMETERS_INCORRECT;
+   if(InpDailyLossPct!=2.0 || InpMaxAllowedDistortion<1.0 || InpMaxAllowedDistortion>5.0) g_config_invalid=true;
    LogInit(InpLogLevel);
    if(InpTFExec!=PERIOD_M1 || InpTFM5!=PERIOD_M5 || InpTFContext!=PERIOD_M15 ||
       InpTFM30!=PERIOD_M30 || InpTFHTF!=PERIOD_H1 || InpTFH4!=PERIOD_H4 || InpTFD1!=PERIOD_D1)
    {
       Print("[TIMEFRAME_CONFIG_ERROR] Required analysis ladder: D1,H4,H1,M30,M15,M5,M1; all entries execute on M1.");
-      return INIT_PARAMETERS_INCORRECT;
+      g_config_invalid=true;
    }
 
 
@@ -212,44 +214,50 @@ int OnInit()
    {
       PrintFormat("[STRATEGY_CONFIG_ERROR] Score threshold and margin must be finite fractions in (0,1]. threshold=%.8f margin=%.8f. INIT_PARAMETERS_INCORRECT.",
                   InpScoreThreshold,InpScoreMargin);
-      return INIT_PARAMETERS_INCORRECT;
+      g_config_invalid=true;
    }
    if(!AMIGOPartialInputsValid(InpPartialRR,InpPartialFraction))
    {
       PrintFormat("[POSITION_CONFIG_ERROR] Partial RR must be finite and positive; partial fraction must be finite and strictly between zero and one. rr=%.8f fraction=%.8f. INIT_PARAMETERS_INCORRECT.",
                   InpPartialRR,InpPartialFraction);
-      return INIT_PARAMETERS_INCORRECT;
+      g_config_invalid=true;
    }
    if(!AMIGOTrailingInputsValid(InpTrailMode,InpTrailATRMult,InpTrailActivateR))
    {
       PrintFormat("[POSITION_CONFIG_ERROR] Trailing mode is unsupported or its ATR parameters are invalid. mode=%d atr_mult=%.8f activate_r=%.8f. INIT_PARAMETERS_INCORRECT.",
                   (int)InpTrailMode,InpTrailATRMult,InpTrailActivateR);
-      return INIT_PARAMETERS_INCORRECT;
+      g_config_invalid=true;
    }
 
    if(InpNewsMode<0 || InpNewsMode>3)
    {
       PrintFormat("[NEWS_CONFIG_ERROR] Unsupported InpNewsMode=%d; supported values are OFF(0), FILTER(1), post-release TRADE(2), HYBRID(3). INIT_PARAMETERS_INCORRECT.",InpNewsMode);
-      return INIT_PARAMETERS_INCORRECT;
+      g_config_invalid=true;
    }
    // Today's bridge file is not historical news evidence. Tester TimeGMT()
    // is simulated server time, not a verified historical UTC conversion.
    if((MQLInfoInteger(MQL_TESTER) || MQLInfoInteger(MQL_OPTIMIZATION)) && InpNewsMode!=0)
    {
       Print("[NEWS_REPLAY_REQUIRED] Historical news replay and broker-to-UTC mapping are not implemented. News-enabled testing rejected; no live-feed fallback.");
-      return INIT_PARAMETERS_INCORRECT;
+      g_config_invalid=true;
    }
    if(InpNewsBufferMins!=AMIGO_NEWS_BUFFER_MINUTES)
    {
-      PrintFormat("[NEWS_CONFIG_ERROR] News buffer is fixed at %d minutes until bridge propagation is implemented. INIT_PARAMETERS_INCORRECT.",AMIGO_NEWS_BUFFER_MINUTES);
-      return INIT_PARAMETERS_INCORRECT;
+      PrintFormat("[NEWS_CONFIG_WARNING] News buffer is fixed at %d minutes until bridge propagation is implemented; supplied value will be ignored.",AMIGO_NEWS_BUFFER_MINUTES);
+   }
+   if(g_config_invalid)
+   {
+      Print("[CONFIG] Invalid or unsupported input detected; EA remains attached and trading admission is blocked.");
+      g_risk_admission_ready=false;
+      return INIT_SUCCEEDED;
    }
 
    if(InpExpectedLogin > 0 && AccountInfoInteger(ACCOUNT_LOGIN) != InpExpectedLogin)
    {
       PrintFormat("[ACCOUNT_MISMATCH] Expected login %I64d but connected to %I64d. INIT_FAILED.",
                   InpExpectedLogin, AccountInfoInteger(ACCOUNT_LOGIN));
-      return INIT_FAILED;
+      g_risk_admission_ready=false;
+      return INIT_SUCCEEDED;
    }
 
    g_symbol = (StringLen(InpSymbol) > 0) ? InpSymbol : _Symbol;
@@ -306,7 +314,8 @@ int OnInit()
    if(!PositionStateOwnerAcquire(g_cfg))
    {
       Print("[POSITION_OWNER] State namespace unavailable or owned by another instance; initialization blocked.");
-      return INIT_FAILED;
+      g_risk_admission_ready=false;
+      return INIT_SUCCEEDED;
    }
    bool risk_state_ready=RiskInit(InpInitializeRiskLedger);
    if(!risk_state_ready)
@@ -340,7 +349,9 @@ int OnInit()
    if(recovery_status<0)
    {
       Print("[PERSIST_LOAD] Recovery state is ambiguous or invalid; EA initialization blocked.");
-      return INIT_FAILED;
+      g_risk_admission_ready=false;
+      PositionManagerLatchStateFault("persistent position recovery is ambiguous; manual reconciliation required");
+      return INIT_SUCCEEDED;
    }
    if(g_position_protection_repair_required)
    {
@@ -356,7 +367,7 @@ int OnInit()
    {
       g_risk_admission_ready=false;
       PrintFormat("[LIFECYCLE_TIMER_FAILED] Cannot start position management timer (err=%d); initialization blocked.",GetLastError());
-      return INIT_FAILED;
+      return INIT_SUCCEEDED;
    }
 
    LogMsg(LOG_INFO, "INIT", StringFormat("Amigo started on %s tf=%d ML=%s",
@@ -389,7 +400,16 @@ int OnInit()
       ocp_ok=false;
 double ref_price = SymbolInfoDouble(g_symbol, SYMBOL_ASK);
    if(ref_price <= 0.0) ref_price = SymbolInfoDouble(g_symbol, SYMBOL_BID);
-   if(ref_price <= 0.0) { LogMsg(LOG_ERROR, "INIT", "No price available"); return INIT_FAILED; }
+   if(ref_price <= 0.0)
+   {
+      // Parameter edits force an MT5 reinitialisation.  A transient quote
+      // gap must not make the terminal remove the EA; keep it attached and
+      // hold admission until a valid quote arrives on a later tick.
+      g_risk_admission_ready=false;
+      PositionManagerLatchStateFault("no price available during initialization; awaiting first quote");
+      LogMsg(LOG_WARN, "INIT", "No price available during reinitialization; admission held");
+      return INIT_SUCCEEDED;
+   }
    ocp_ok &= OrderCalcProfit(ORDER_TYPE_BUY, g_symbol, 1.00, ref_price, ref_price + 0.001, p_b_1_0001);
    ocp_ok &= OrderCalcProfit(ORDER_TYPE_BUY, g_symbol, 1.00, ref_price, ref_price + 0.010, p_b_1_0010);
    ocp_ok &= OrderCalcProfit(ORDER_TYPE_BUY, g_symbol, 1.00, ref_price, ref_price + 1.000, p_b_1_1000);
@@ -433,8 +453,13 @@ double ref_price = SymbolInfoDouble(g_symbol, SYMBOL_ASK);
    }
    if(!ocp_ok)
    {
-      LogMsg(LOG_ERROR, "INIT", "OrderCalcProfit audit experienced call failures; EA initialization blocked.");
-      return INIT_FAILED;
+      // Broker quote/calculation services can be transiently unavailable
+      // during a parameter-driven reinitialisation.  Keep the EA attached,
+      // but block admission until the normal runtime checks succeed.
+      g_risk_admission_ready=false;
+      PositionManagerLatchStateFault("OrderCalcProfit audit unavailable during initialization");
+      LogMsg(LOG_WARN, "INIT", "OrderCalcProfit audit unavailable; EA attached with admission held");
+      return INIT_SUCCEEDED;
    }
 
    return INIT_SUCCEEDED;

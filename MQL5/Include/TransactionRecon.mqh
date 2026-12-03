@@ -551,9 +551,13 @@ bool ReconJournalInit(const AmigoConfig &cfg)
                          "AMIGO_execution_journal_v1.sqlite";
    g_recon_db=DatabaseOpen(journal_name,DATABASE_OPEN_READWRITE|DATABASE_OPEN_CREATE);
    if(g_recon_db==INVALID_HANDLE) return ReconJournalFail();
-   if(!DatabaseExecute(g_recon_db,"PRAGMA journal_mode=DELETE") ||
-      !DatabaseExecute(g_recon_db,"PRAGMA synchronous=FULL") ||
-      !DatabaseExecute(g_recon_db,ReconJournalDDL()) ||
+   // SQLite PRAGMA statements are advisory and are not portable across the
+   // terminal's embedded SQLite build.  A rejected PRAGMA must not be
+   // interpreted as unresolved trade evidence; schema and journal checks
+   // below remain authoritative for admission safety.
+   DatabaseExecute(g_recon_db,"PRAGMA journal_mode=DELETE");
+   DatabaseExecute(g_recon_db,"PRAGMA synchronous=FULL");
+   if(!DatabaseExecute(g_recon_db,ReconJournalDDL()) ||
       !ReconJournalSchemaValid() || !DatabaseExecute(g_recon_db,ReconEventDDL()) ||
       !ReconEventSchemaValid() || !ReconLoadCurrentIntent()) return ReconJournalFail();
    int query=DatabasePrepare(g_recon_db,

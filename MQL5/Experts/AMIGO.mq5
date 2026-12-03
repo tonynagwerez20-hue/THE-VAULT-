@@ -494,6 +494,18 @@ void LogMissedOpportunity(const long id,const ENUM_HORIZON horizon,
       direction,score,reason));
 }
 
+void LogOpportunityLifecycle(const long id,const string status,
+                             const ENUM_HORIZON horizon,
+                             const ENUM_HYPOTHESIS strategy,const int direction,
+                             const double score,const double entry,
+                             const double sl,const double tp,const string reason)
+{
+   LogMsg(LOG_INFO,"OPPORTUNITY",StringFormat(
+      "id=%I64d status=%s symbol=%s horizon=%s horizon_id=%d strategy=%d direction=%d score=%.4f entry=%.5f sl=%.5f tp=%.5f reason=%s",
+      id,status,g_symbol,AmigoHorizonLabel(horizon),(int)horizon,(int)strategy,
+      direction,score,entry,sl,tp,reason));
+}
+
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason)
 {
@@ -850,6 +862,8 @@ int OnClosedBar(const long opportunity_id)
    long decision_id = opportunity_id;
    LogDecision(decision_id, g_symbol, dr.action, rs.regime, dr.hypothesis,
                dr.best_score, dr.reason);
+   LogOpportunityLifecycle(decision_id,"DETECTED",dr.horizon,dr.hypothesis,dr.direction,
+                           dr.best_score,0.0,0.0,0.0,dr.reason);
 
    LogFeatureDiagnostics(candidate_feat.timestamp, g_symbol, g_cfg.tf_exec,
                          (int)rs.regime, candidate_feat.structure_dir, candidate_feat.fusion,
@@ -893,6 +907,8 @@ int OnClosedBar(const long opportunity_id)
       return RISK_OP_NO_TRADE;
    }
    dr.horizon=selected_horizon;
+   LogOpportunityLifecycle(decision_id,"HORIZON_SELECTED",dr.horizon,dr.hypothesis,dr.direction,
+                           dr.best_score,0.0,0.0,0.0,"OK");
    string horizon_news_reason="";
    if(!AmigoNewsHorizonAllows(g_ext,g_cfg.news_mode,dr.horizon,TimeGMT(),
                               g_cfg.stale_threshold_s,horizon_news_reason))
@@ -1070,6 +1086,8 @@ int OnClosedBar(const long opportunity_id)
 
    if(acc_env.final_action != ACTION_TRADE)
    {
+      LogOpportunityLifecycle(decision_id,"RISK_REJECTED",dr.horizon,dr.hypothesis,dr.direction,
+                              dr.best_score,entry,sl,tp,acc_env.reason);
       LogMsg(LOG_WARN, "ACCOUNT_FEASIBILITY", StringFormat("BLOCKED status=%d reason=%s",
              (int)acc_env.feasibility, acc_env.reason));
       return RISK_OP_REJECTED;
@@ -1133,6 +1151,9 @@ int OnClosedBar(const long opportunity_id)
 
    ExecutionResult er = ExecuteIntent(ti, lots, g_cfg, stop_dist,
                                       effective_risk_pct,risk_auto.max_allowed_distortion,atr);
+   LogOpportunityLifecycle(decision_id,er.accepted?"EXECUTED":"EXECUTION_REJECTED",
+                           dr.horizon,dr.hypothesis,dr.direction,dr.best_score,
+                           entry,sl,tp,er.comment);
    if(er.risk_guard_blocked)
    {
       LogMsg(LOG_WARN, "EXEC", er.comment);

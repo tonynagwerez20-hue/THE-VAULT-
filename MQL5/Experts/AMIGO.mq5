@@ -106,6 +106,8 @@ input ulong  InpMagicNumber       = 20260908; // Scoped Magic Number
 input group "=== Tick imbalance confirmation ==="
 input int InpTIBThreshold=100; // Same quote imbalance threshold as Python reference.
 input bool InpTIBEnabled=true; // GAP-03: feed closed-TIB features into BuildFeatureVector
+input bool InpBrokerFirstProxyFallback=true; // Prefer broker depth/ticks; synthesize proxy features when absent.
+input int  InpProxyBinCount=20; // Maximum proxy DOM bins retained per active scope.
 
 //--- Globals
 TickImbalanceBars g_tib;
@@ -126,6 +128,9 @@ CAM_Footprint       g_footprint_engine;
 CAM_ActivityProfile g_profile_engine;
 CAM_FlowPressure    g_pressure_engine;
 CAM_FlowEvents      g_events_engine;
+CAM_ProxyDOM        g_dom_engine;
+MqlBookInfo         g_dom_snapshot[];
+bool                g_dom_broker_available=false;
 bool                g_flow_session_initialized = false;
 bool                g_flow_was_in_session = false;
 int                 g_flow_last_session_open_epoch = -1;
@@ -169,6 +174,11 @@ void CommitFlowOpportunityDiagnostics(const MqlRates &closed_rate[],
    MQL_FootprintBin bins[];
    g_footprint_engine.GetBins(bins);
    g_profile_engine.Compute(bins,ArraySize(bins));
+   // Prefer broker depth; otherwise expose the current timeframe's
+   // footprint bins as a clearly labelled proxy ladder.
+   g_dom_broker_available=g_dom_engine.GetBrokerDepth(g_symbol,g_dom_snapshot);
+   if(!g_dom_broker_available && InpBrokerFirstProxyFallback)
+      g_dom_broker_available=g_dom_engine.BuildProxyDepth(bins,ArraySize(bins),g_dom_snapshot);
    ENUM_PRESSURE_STATE p_state=g_pressure_engine.ClassifyState(fp_pressure);
    double total_activity=g_footprint_engine.GetTotalActivity();
    g_pressure_engine.UpdateState(fp_pressure,total_activity,p_state);
@@ -182,12 +192,11 @@ void CommitFlowOpportunityDiagnostics(const MqlRates &closed_rate[],
       g_profile_engine.GetVAH(),g_profile_engine.GetVAL(),g_footprint_engine.GetCumulativeDelta(),
       fp_pressure,(int)p_state));
 }
-CAM_ProxyDOM        g_dom_engine;
-
 //+------------------------------------------------------------------+
 int OnInit()
 {
    if(InpTIBThreshold<=0) return INIT_PARAMETERS_INCORRECT;
+   if(InpProxyBinCount<4 || InpProxyBinCount>200) return INIT_PARAMETERS_INCORRECT;
    g_tib.Reset(InpTIBThreshold);
    if(InpDailyLossPct!=2.0 || InpMaxAllowedDistortion<1.0 || InpMaxAllowedDistortion>5.0) return INIT_PARAMETERS_INCORRECT;
    LogInit(InpLogLevel);
@@ -244,6 +253,7 @@ int OnInit()
    }
 
    g_symbol = (StringLen(InpSymbol) > 0) ? InpSymbol : _Symbol;
+   g_dom_broker_available=g_dom_engine.SubscribeBook(g_symbol);
 
    g_cfg.symbol              = g_symbol;
    g_cfg.magic_number        = InpMagicNumber;
@@ -628,7 +638,28 @@ int OnClosedBar(const long opportunity_id)
       }
       g_tib_decision_ready = g_tib.ClosedBefore((long)decision_boundary * 1000, g_tib_decision);
    }
-   g_tib_last_boundary = decision_boundary;
+   // Broker-first TIB fallback.  If historical ticks are unavailable, replay
+   // the closed M1 OHLC path as conservative synthetic quote observations.
+   // This keeps TIB integrated without claiming that missing tick history is
+   // broker-supplied data.
+   if(!g_tib_decision_ready && InpBrokerFirstProxyFallback && tib_count<=0)
+   {
+      MqlRates fallback_bar[];
+      if(CopyRates(g_symbol,PERIOD_M1,1,1,fallback_bar)==1)
+      {
+         long base=(long)fallback_bar[0].time*1000;
+         double path[4]={fallback_bar[0].open,fallback_bar[0].high,
+                         fallback_bar[0].low,fallback_bar[0].close};
+         for(int k=0;k<4;k++)
+            if(path[k]>0.0)
+               g_tib.Add(path[k],path[k]+SymbolInfoDouble(g_symbol,SYMBOL_POINT),base+k*250);
+         g_tib_decision_ready=g_tib.ClosedBefore((long)decision_boundary*1000,g_tib_decision);
+         LogMsg(LOG_WARN,"PROXY_FALLBACK","TIB reconstructed from M1 OHLC because broker ticks were unavailable");
+      }
+   }
+   // Fix boundary assignment: compare against closed_bar_time, assign decision_boundary
+   if(g_tib_last_boundary != closed_bar_time)
+      g_tib_last_boundary = decision_boundary;
 
    //--- 0) Session hour gate
    if(dt.hour < g_cfg.session_start_hour || dt.hour >= g_cfg.session_end_hour)

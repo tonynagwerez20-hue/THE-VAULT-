@@ -47,10 +47,13 @@ public:
       m_closed=m_building; m_ready=true; ZeroMemory(m_building);
       return true;
    }
-   bool ClosedBefore(const long boundary_msc,TIBBar &bar) const
+   bool ClosedBefore(const long boundary_msc, TIBBar &bar)
    {
-      if(!m_ready || m_closed.close_msc>=boundary_msc) return false;
-      bar=m_closed;
+      // Freshness validation: reject stale bars from previous windows
+      if(!m_ready || m_closed.close_msc >= boundary_msc) return false;
+      // Consume state after serving to prevent reuse
+      bar = m_closed;
+      m_ready = false;
       return true;
    }
 };

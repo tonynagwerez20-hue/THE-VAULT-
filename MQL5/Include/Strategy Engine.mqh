@@ -147,17 +147,36 @@ bool EvaluateHorizonForTrend(const TopDownContext &td, const int direction,
       // For swing/intraday, require context support
       if(horizon==HORIZON_SWING || horizon==HORIZON_INTRADAY)
       {
-         // Context should not strongly oppose
-         if(context_count>=2 && context_dirs[0]==-d && context_dirs[1]==-d) return false;
+         // Swing remains continuation-only against the higher-timeframe
+         // context. Intraday may take a qualified pullback/countertrend
+         // opportunity when both setup and entry timeframes have turned in
+         // the trade direction; this is not a blanket reversal permission.
+         if(context_count>=2 && context_dirs[0]==-d && context_dirs[1]==-d)
+         {
+            if(horizon!=HORIZON_INTRADAY || setup_count<2 || entry_count<2 ||
+               setup_dirs[0]!=d || setup_dirs[1]!=d ||
+               entry_dirs[0]!=d || entry_dirs[1]!=d)
+               return false;
+         }
       }
 
       return true;
    }
 
    // For mean reversion hypothesis
-   if(hypothesis==HYP_MEAN_REVERSION && regime==REGIME_BALANCED)
+   bool qualified_countertrend_pullback=false;
+   if(horizon==HORIZON_INTRADAY && context_count>=2 &&
+      context_dirs[0]==-d && context_dirs[1]==-d && setup_count>=2 && entry_count>=2 &&
+      setup_dirs[0]==d && setup_dirs[1]==d && entry_dirs[0]==d && entry_dirs[1]==d)
+      qualified_countertrend_pullback=true;
+
+   if(hypothesis==HYP_MEAN_REVERSION &&
+      (regime==REGIME_BALANCED || qualified_countertrend_pullback))
    {
-      // MR requires neutral context
+      // In a balanced regime MR requires neutral context. In a strong
+      // opposing context it is allowed only for the qualified intraday
+      // pullback pattern above.
+      if(qualified_countertrend_pullback) return true;
       bool context_neutral=true;
       for(int i=0;i<context_count;i++) if(context_dirs[i]!=0) { context_neutral=false; break; }
 

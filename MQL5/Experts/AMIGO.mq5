@@ -476,6 +476,24 @@ double ref_price = SymbolInfoDouble(g_symbol, SYMBOL_ASK);
    return INIT_SUCCEEDED;
 }
 
+string AmigoHorizonLabel(const ENUM_HORIZON h)
+{
+   if(h==HORIZON_SCALPING) return "SCALPING";
+   if(h==HORIZON_INTRADAY) return "INTRADAY";
+   if(h==HORIZON_SWING) return "SWING";
+   return "UNSELECTED";
+}
+
+void LogMissedOpportunity(const long id,const ENUM_HORIZON horizon,
+                          const ENUM_HYPOTHESIS strategy,const int direction,
+                          const double score,const string reason)
+{
+   LogMsg(LOG_INFO,"MISSED_OPPORTUNITY",StringFormat(
+      "id=%I64d symbol=%s horizon=%s horizon_id=%d strategy=%d direction=%d score=%.4f reason=%s",
+      id,g_symbol,AmigoHorizonLabel(horizon),(int)horizon,(int)strategy,
+      direction,score,reason));
+}
+
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason)
 {
@@ -843,6 +861,7 @@ int OnClosedBar(const long opportunity_id)
 
    if(dr.action != ACTION_TRADE)
    {
+      LogMissedOpportunity(decision_id,dr.horizon,dr.hypothesis,dr.direction,dr.best_score,dr.reason);
       // A fully assembled and evaluated no-trade opportunity may advance accepted
       // strategy history. Invalid/failed paths above leave globals untouched.
       CommitFlowOpportunityDiagnostics(candidate_feature_rates,decision_boundary,candidate_feat.atr14);
@@ -868,6 +887,7 @@ int OnClosedBar(const long opportunity_id)
    ENUM_HORIZON selected_horizon=(ENUM_HORIZON)0;
    if(!SelectApprovedHorizon(td,dr,rs.regime,decision_boundary,selected_horizon))
    {
+      LogMissedOpportunity(decision_id,(ENUM_HORIZON)0,dr.hypothesis,dr.direction,dr.best_score,"NO_ELIGIBLE_HORIZON");
       LogDecision(decision_id,g_symbol,ACTION_NO_TRADE,rs.regime,dr.hypothesis,
                   dr.best_score,"NO_ELIGIBLE_HORIZON");
       return RISK_OP_NO_TRADE;
@@ -877,6 +897,7 @@ int OnClosedBar(const long opportunity_id)
    if(!AmigoNewsHorizonAllows(g_ext,g_cfg.news_mode,dr.horizon,TimeGMT(),
                               g_cfg.stale_threshold_s,horizon_news_reason))
    {
+      LogMissedOpportunity(decision_id,dr.horizon,dr.hypothesis,dr.direction,dr.best_score,horizon_news_reason);
       LogDecision(decision_id,g_symbol,ACTION_NO_TRADE,rs.regime,dr.hypothesis,
                   dr.best_score,horizon_news_reason);
       return RISK_OP_REJECTED;
@@ -892,6 +913,7 @@ int OnClosedBar(const long opportunity_id)
    string proxy_reason;
    if(!HorizonProxyAgreement(decision_feat,td,dr,rs.regime,g_cfg,decision_boundary,proxy_reason))
    {
+      LogMissedOpportunity(decision_id,dr.horizon,dr.hypothesis,dr.direction,dr.best_score,proxy_reason);
       LogDecision(decision_id,g_symbol,ACTION_NO_TRADE,rs.regime,dr.hypothesis,dr.best_score,proxy_reason);
       return RISK_OP_NO_TRADE;
    }
@@ -906,6 +928,7 @@ int OnClosedBar(const long opportunity_id)
    string risk_reason;
    if(!RiskAllows(g_cfg, risk_reason))
    {
+      LogMissedOpportunity(decision_id,dr.horizon,dr.hypothesis,dr.direction,dr.best_score,risk_reason);
       LogMsg(LOG_WARN, "RISK", risk_reason);
       return RISK_OP_REJECTED;
    }

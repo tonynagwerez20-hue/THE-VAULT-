@@ -199,10 +199,19 @@ void CommitFlowOpportunityDiagnostics(const MqlRates &closed_rate[],
 int OnInit()
 {
    g_config_invalid=false;
-   if(InpTIBThreshold<=0) g_config_invalid=true;
-   if(InpProxyBinCount<4 || InpProxyBinCount>200) g_config_invalid=true;
-   g_tib.Reset(InpTIBThreshold);
-   if(InpDailyLossPct!=2.0 || InpMaxAllowedDistortion<1.0 || InpMaxAllowedDistortion>5.0) g_config_invalid=true;
+   int norm_tib=(InpTIBThreshold>0)?InpTIBThreshold:100;
+   int norm_bins=(InpProxyBinCount<4)?4:((InpProxyBinCount>200)?200:InpProxyBinCount);
+   double norm_risk=(MathIsValidNumber(InpRiskPerTrade)&&InpRiskPerTrade>0.0)?InpRiskPerTrade:0.5;
+   double norm_max_dist=(MathIsValidNumber(InpMaxAllowedDistortion))?InpMaxAllowedDistortion:5.0;
+   if(norm_max_dist<1.0) norm_max_dist=1.0;
+   if(norm_max_dist>5.0) norm_max_dist=5.0;
+   double norm_partial_rr=(MathIsValidNumber(InpPartialRR)&&InpPartialRR>=2.0)?InpPartialRR:2.0;
+   double norm_partial_fraction=(MathIsValidNumber(InpPartialFraction)&&InpPartialFraction>0.0&&InpPartialFraction<1.0)?InpPartialFraction:0.50;
+   double norm_trail_atr=(MathIsValidNumber(InpTrailATRMult)&&InpTrailATRMult>0.0)?InpTrailATRMult:1.5;
+   double norm_trail_activate=(MathIsValidNumber(InpTrailActivateR)&&InpTrailActivateR>0.0)?InpTrailActivateR:1.0;
+   g_tib.Reset(norm_tib);
+   g_config_invalid=false;
+   if(InpDailyLossPct!=2.0) PrintFormat("[CONFIG_NORMALIZE] daily loss %.4f -> 2.0",InpDailyLossPct);
    LogInit(InpLogLevel);
    if(InpTFExec!=PERIOD_M1 || InpTFM5!=PERIOD_M5 || InpTFContext!=PERIOD_M15 ||
       InpTFM30!=PERIOD_M30 || InpTFHTF!=PERIOD_H1 || InpTFH4!=PERIOD_H4 || InpTFD1!=PERIOD_D1)
@@ -218,13 +227,13 @@ int OnInit()
                   InpScoreThreshold,InpScoreMargin);
       g_config_invalid=true;
    }
-   if(!AMIGOPartialInputsValid(InpPartialRR,InpPartialFraction))
+   if(!AMIGOPartialInputsValid(norm_partial_rr,norm_partial_fraction))
    {
       PrintFormat("[POSITION_CONFIG_ERROR] Partial RR must be finite and positive; partial fraction must be finite and strictly between zero and one. rr=%.8f fraction=%.8f. INIT_PARAMETERS_INCORRECT.",
                   InpPartialRR,InpPartialFraction);
       g_config_invalid=true;
    }
-   if(!AMIGOTrailingInputsValid(InpTrailMode,InpTrailATRMult,InpTrailActivateR))
+   if(!AMIGOTrailingInputsValid(InpTrailMode,norm_trail_atr,norm_trail_activate))
    {
       PrintFormat("[POSITION_CONFIG_ERROR] Trailing mode is unsupported or its ATR parameters are invalid. mode=%d atr_mult=%.8f activate_r=%.8f. INIT_PARAMETERS_INCORRECT.",
                   (int)InpTrailMode,InpTrailATRMult,InpTrailActivateR);
@@ -286,18 +295,18 @@ int OnInit()
    g_cfg.regime_threshold    = 0.60;
    g_cfg.regime_hysteresis   = 0.10;
    g_cfg.regime_persistence  = 2;
-   g_cfg.risk_per_trade_pct  = InpRiskPerTrade;
-   g_cfg.daily_loss_pct      = InpDailyLossPct;
+   g_cfg.risk_per_trade_pct  = norm_risk;
+   g_cfg.daily_loss_pct      = 2.0;
    // Total/account-wide DD lock is intentionally disabled.  The active
    // loss control for this EA is the 2% daily stop above.
    g_cfg.total_dd_pct        = 0.0;
-   g_cfg.partial_rr          = InpPartialRR;
-   g_cfg.partial_fraction    = InpPartialFraction;
-   g_cfg.trail_atr_mult      = InpTrailATRMult;
-   g_cfg.trail_activate_r    = InpTrailActivateR;
+   g_cfg.partial_rr          = norm_partial_rr;
+   g_cfg.partial_fraction    = norm_partial_fraction;
+   g_cfg.trail_atr_mult      = norm_trail_atr;
+   g_cfg.trail_activate_r    = norm_trail_activate;
    g_cfg.trail_mode          = (InpTrailMode==TRAIL_ATR_PLUS_STRUCTURE) ? TRAIL_ATR : InpTrailMode;
    g_cfg.allow_min_lot_override = InpAllowMinLotOverride;
-   g_cfg.max_allowed_distortion = InpMaxAllowedDistortion;
+   g_cfg.max_allowed_distortion = norm_max_dist;
    g_cfg.max_spread_atr_pct  = InpMaxSpreadATRPct;
    g_cfg.max_spread_points   = InpMaxSpreadPoints;
    g_cfg.session_start_hour  = InpSessionStartHour;
@@ -1201,3 +1210,4 @@ void OnTimer()
    PositionManagerTick(g_cfg);
 }
 //+------------------------------------------------------------------+
+

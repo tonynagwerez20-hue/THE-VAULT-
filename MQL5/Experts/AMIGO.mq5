@@ -151,9 +151,11 @@ bool AMIGOPartialInputsValid(const double partial_rr,const double partial_fracti
 bool AMIGOTrailingInputsValid(const ENUM_TRAILING_MODE mode,const double atr_mult,
                               const double activate_r)
 {
-   if(mode!=TRAIL_OFF && mode!=TRAIL_DYNAMIC_25_PERCENT && mode!=TRAIL_ATR)
+   // ATR-plus-structure is currently executed by the ATR manager; accept
+   // the enum value so an input edit does not invalidate the whole EA.
+   if(mode!=TRAIL_OFF && mode!=TRAIL_DYNAMIC_25_PERCENT && mode!=TRAIL_ATR && mode!=TRAIL_ATR_PLUS_STRUCTURE)
       return false;
-   if(mode==TRAIL_ATR &&
+   if((mode==TRAIL_ATR || mode==TRAIL_ATR_PLUS_STRUCTURE) &&
       (!MathIsValidNumber(atr_mult) || atr_mult<=0.0 ||
        !MathIsValidNumber(activate_r) || activate_r<=0.0))
       return false;
@@ -293,7 +295,7 @@ int OnInit()
    g_cfg.partial_fraction    = InpPartialFraction;
    g_cfg.trail_atr_mult      = InpTrailATRMult;
    g_cfg.trail_activate_r    = InpTrailActivateR;
-   g_cfg.trail_mode          = InpTrailMode;
+   g_cfg.trail_mode          = (InpTrailMode==TRAIL_ATR_PLUS_STRUCTURE) ? TRAIL_ATR : InpTrailMode;
    g_cfg.allow_min_lot_override = InpAllowMinLotOverride;
    g_cfg.max_allowed_distortion = InpMaxAllowedDistortion;
    g_cfg.max_spread_atr_pct  = InpMaxSpreadATRPct;

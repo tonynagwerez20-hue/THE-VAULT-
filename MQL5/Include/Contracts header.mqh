@@ -200,6 +200,10 @@ struct RegimeState
 //--- Trade intent
 struct TradeIntent
 {
+   long decision_id;
+   long signal_id;
+   long idempotency_key;
+   long submission_attempt_id;
    long            intent_id;
    long            snapshot_id;
    int             schema_version;
@@ -321,6 +325,13 @@ struct FeatureSnapshot
    double   divergence_bull;      // directional MT5_TICK_PROXY evidence, feature v2
    double   divergence_bear;      // never substituted for bullish evidence
    double   displacement;         // 0.0 to 1.0 ATR-normalized BOS break distance
+
+   //--- Approved GAP-03: Tick Imbalance Bar (TIB) features
+   bool     tib_available;        // false: no closed TIB bar in this decision window
+   long     tib_imbalance;        // signed quote-tick imbalance of the closed TIB bar
+   long     tib_tick_count;       // number of quote observations in the closed TIB bar
+   double   tib_imb_atr;          // |imbalance| normalized by ATR-14, >=0
+   int      tib_direction;        // +1 imbalance>0, -1 imbalance<0, 0 unavailable
 };
 
 #endif // AMIGO_INCLUDE_CONTRACTS_HEADER_MQH

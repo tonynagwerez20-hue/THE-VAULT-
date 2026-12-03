@@ -1298,7 +1298,22 @@ void CV38_2StructureEngine::PrecomputeQueries()
             if(m_pools[p].sweep_bar > lastSweepBar)
               { lastSweepBar = m_pools[p].sweep_bar;
                 depth = m_pools[p].sweep_depth_atr;
-                react = m_pools[p].post_sweep_atr; }
+                // Point-in-time: only bars up to b, not future bars beyond b.
+                int _bb = m_pools[p].sweep_bar;
+                int _end = MathMin(m_nBars, MathMin(_bb + 11, b + 1));
+                double _mfe = 0.0;
+                double _aa = ComputeATRVal(_bb);
+                if(_aa <= 0) _aa = 1.0;
+                if(m_pools[p].type == 1)
+                  {
+                   for(int _k=_bb; _k<_end; _k++) _mfe = MathMin(_mfe, m_low[_k] - m_pools[p].price);
+                   react = (-_mfe) / _aa;
+                  }
+                else
+                  {
+                   for(int _k=_bb; _k<_end; _k++) _mfe = MathMax(_mfe, m_high[_k] - m_pools[p].price);
+                   react = _mfe / _aa;
+                  } }
            }
         }
       m_sweptRecent[b] = recent;

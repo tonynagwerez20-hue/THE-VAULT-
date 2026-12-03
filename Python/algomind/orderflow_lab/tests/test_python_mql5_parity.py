@@ -161,3 +161,44 @@ class TestPythonMQL5Parity:
         assert abs(py_vwap - mql_res["vwap"]) < 1e-5
         assert abs(py_pressure - mql_res["pressure"]) < 1e-5
 
+    def test_parity_tib_bar_timestamp_present(self):
+        """TIB bar must carry a timestamp on every tick (Python TIBGenerator vs native TickImbalanceBars).
+
+        Regression for a missing-key bug: the bar dict was initialized without 'timestamp',
+        so the first tick of every bar raised KeyError in extract_features().
+        Native TickImbalanceBars.mqh had the same gap (TIBBar.timestamp never set in Add()).
+        """
+        import sys
+        sys.path.insert(0, "E:/AMIGO-EA31337-REBUILD/Python")
+        from tib_generator import TIBGenerator
+        from tib_feature_contract import extract_features
+
+        gen = TIBGenerator(threshold_ticks=2)
+        # monodirectional ticks so imbalance reaches the threshold and bars close
+        ticks = [
+            {"bid": 1.00, "ask": 1.01, "time_msc": 1000},
+            {"bid": 1.01, "ask": 1.02, "time_msc": 2000},
+            {"bid": 1.02, "ask": 1.03, "time_msc": 3000},
+            {"bid": 1.03, "ask": 1.04, "time_msc": 4000},
+            {"bid": 1.04, "ask": 1.05, "time_msc": 5000},
+            {"bid": 1.05, "ask": 1.06, "time_msc": 6000},
+        ]
+        bars = []
+        for t in ticks:
+            bar = gen.process_tick(t)
+            if bar is not None:
+                bars.append(bar)
+
+        assert len(bars) >= 1, "expected at least one closed TIB bar"
+        for bar in bars:
+            # Every bar must expose a finite timestamp before feature extraction
+            assert "timestamp" in bar, f"bar missing timestamp: {bar}"
+            assert isinstance(bar["timestamp"], (int, float))
+            assert math.isfinite(bar["timestamp"])
+            assert bar["timestamp"] > 0.0
+            # Feature extraction must not raise on the produced bar
+            features = extract_features(bar)
+            assert features["timestamp"] == bar["timestamp"]
+            assert features["dir_persistence"] in (-1, 0, 1)
+            assert 0.0 <= features["imb_intensity"] <= 1.0
+

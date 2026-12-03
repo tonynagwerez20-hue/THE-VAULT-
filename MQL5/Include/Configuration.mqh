@@ -47,7 +47,7 @@ struct AmigoConfig
    //--- Risk (per Math Spec S24)
    double   risk_per_trade_pct;   // 0.5
    double   daily_loss_pct;       // 2.0
-   double   total_dd_pct;         // 5.0
+   double   total_dd_pct;         // disabled; daily loss stop is authoritative
    double   partial_rr;           // 2.0
    double   partial_fraction;     // 0.50
    double   trail_atr_mult;       // 1.5

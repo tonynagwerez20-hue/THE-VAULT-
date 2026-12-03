@@ -155,6 +155,14 @@ RegimeState EvaluateRegimeWithState(const FeatureSnapshot &f, const TopDownConte
       state.candidate_count = 1;
    }
 
+   // Refresh the incumbent against this snapshot, never a historical peak.
+   double current_score=0.0;
+   for(int i=0;i<5;i++)
+      if(cr[i]==state.current) current_score=cs[i];
+   state.current_score=current_score;
+   if(!MathIsValidNumber(current_score) || current_score<cfg.regime_threshold)
+      state.current=REGIME_NO_TRADE;
+
    bool transition = false;
    if(state.current == REGIME_NO_TRADE ||
       state.current == REGIME_NONE)

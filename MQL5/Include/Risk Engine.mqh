@@ -1,4 +1,4 @@
-﻿//+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
 //| RiskEngine.mqh - hard risk, sizing, stop selection               |
 //+------------------------------------------------------------------+
 #property strict
@@ -778,9 +778,10 @@ bool RiskAllows(const AmigoConfig &cfg, string &reason)
       reason = "DAILY_LOCK";
       return false;
    }
-   if(g_risk.total_locked)
+   //--- EXP-2026-06-NE: Daily entry cap (risk invariant: max 5 new entries/day).
+   // Fail-closed on ledger issues; counter survives restart via global state.
+   if(!RiskDailyEntryAllowed(reason))
    {
-      reason = "TOTAL_DD_LOCK";
       return false;
    }
    if(!cfg.shadow_only && !MQLInfoInteger(MQL_TRADE_ALLOWED))

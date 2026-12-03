@@ -2,10 +2,10 @@
 
 Implements the deterministic RiskController component matching MQL5 RiskController.mqh:
   - Account-size risk spline curve (1.50% at $10 -> 0.50% at $500+)
-  - Account-size distortion spline curve (8.0x at $10 -> 1.0x at $10,000)
+  - Account-size distortion spline curve (5.0x at $10 -> 1.0x at $10,000)
   - Piecewise-linear interpolation with upper/lower clamping
-  - Absolute hard safety ceilings (ABSOLUTE_MAX_RISK_PERCENT = 2.0%, ABSOLUTE_MAX_DISTORTION = 10.0x)
-  - Informational high-water drawdown calculation and throttle multiplier (downward only: <2% 1.0x, 2-3.5% 0.70x, >=3.5% 0.50x)
+  - Absolute hard safety ceilings (ABSOLUTE_MAX_RISK_PERCENT = 2.0%, ABSOLUTE_MAX_DISTORTION = 5.0x)
+  - Informational high-water drawdown only; no throttle
   - Daily drawdown hard stop gate (DAILY_STOP: 0.00% -> NO_TRADE)
   - Broker minimum-lot feasibility check
   - Reverse feasibility diagnostic: RequiredRiskPercent (NEVER overrides permitted curve)
@@ -132,11 +132,25 @@ class RiskController:
 
     @staticmethod
     def calculate_minimum_viable_equity(min_lot_loss: float, effective_risk_pct: float, max_distortion: float) -> float:
-        r_dec = (effective_risk_pct / 100.0) if effective_risk_pct > 0 else 0.005
-        denom = r_dec * max_distortion
-        if denom <= 0.0 or min_lot_loss <= 0.0:
+        # effective_risk_pct retained for caller compatibility; solve R(E).
+        if not all(math.isfinite(x) for x in (min_lot_loss, max_distortion)) or min_lot_loss <= 0 or not 1 <= max_distortion <= 5:
             return 0.0
-        return min_lot_loss / denom
+        lo, hi = 0.0, 10000.0
+        while hi * interpolate_risk_curve(hi) / 100 * max_distortion < min_lot_loss:
+            hi *= 2
+            if not math.isfinite(hi):
+                return 0.0
+        for _ in range(100):
+            mid = lo + (hi-lo)/2
+            if mid * interpolate_risk_curve(mid) / 100 * max_distortion >= min_lot_loss:
+                hi = mid
+            else:
+                lo = mid
+        return hi
+
+    @staticmethod
+    def calculate_normal_equity(min_lot_loss: float) -> float:
+        return RiskController.calculate_minimum_viable_equity(min_lot_loss, 0.0, 1.0)
 
     @staticmethod
     def calculate_required_risk_percent(min_lot_loss: float, equity: float, max_distortion: float) -> float:
@@ -270,7 +284,7 @@ class RiskController:
             distortion = 999.0
 
         # 6. Strict Account-Size Distortion Feasibility Gate (Section 8, 9, 14)
-        if distortion > (max_allowed_dist + 1e-5):
+        if distortion > (max_allowed_dist + 1e-5) or min_lot_loss / equity * 100 > ABSOLUTE_MAX_RISK_PERCENT + 1e-5:
             return AdaptiveRiskResult(
                 equity=equity,
                 balance=balance,

@@ -67,6 +67,11 @@ void PositionManagerPauseAdmission(const int minutes,const string reason)
 
 bool PositionManagerAdmissionAllowed()
 {
+   // Keep all quarantine state, diagnostics, and recovery logic intact, but
+   // allow the caller to disable the global entry-admission guard while the
+   // strategy is being developed. Local risk, geometry, broker, and execution
+   // checks still run independently.
+   if(!g_cfg.admission_guard_enabled) return true;
    if(g_position_state_faulted || g_position_protection_repair_required) return false;
    if(g_admission_pause_until>0 && TimeCurrent()<g_admission_pause_until) return false;
    if(g_admission_pause_until>0 && TimeCurrent()>=g_admission_pause_until)

@@ -84,6 +84,7 @@ struct AmigoConfig
    string   bridge_outbox;
    int      stale_threshold_s;     // seconds
    int      transient_admission_pause_minutes; // temporary retry pause for transient faults
+   bool     admission_guard_enabled; // retained lifecycle quarantine switch
 
    //--- Execution Mode Safety
    bool     shadow_only;           // true = SHADOW MODE (blocks live OrderSend calls)

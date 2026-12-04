@@ -93,6 +93,7 @@ input string InpBridgeInbox       = "Amigo_ext_in.txt";
 input string InpBridgeOutbox      = "Amigo_mkt_out.txt";
 input int    InpStaleThresholdSec = 120;
 input int    InpTransientAdmissionPauseMinutes = 30; // transient risk/update retry pause; hard state faults remain quarantined
+input bool   InpAdmissionGuardEnabled = false; // lifecycle admission quarantine retained but disabled by default
 
 input group "=== ML (Phase 8 - disabled by default) ==="
 input bool   InpMLEnabled         = false;
@@ -325,6 +326,7 @@ int OnInit()
    g_cfg.bridge_outbox       = InpBridgeOutbox;
    g_cfg.stale_threshold_s   = InpStaleThresholdSec;
    g_cfg.transient_admission_pause_minutes = (InpTransientAdmissionPauseMinutes<1) ? 1 : InpTransientAdmissionPauseMinutes;
+   g_cfg.admission_guard_enabled = InpAdmissionGuardEnabled;
 
    if(!PositionStateOwnerAcquire(g_cfg))
    {
@@ -540,7 +542,7 @@ void OnTick()
    if(!PositionManagerAdmissionAllowed()) return;
    // Position recovery and timer-driven management can still operate when
    // the account risk ledger is unavailable, but no entry analysis may run.
-   if(!g_risk_admission_ready) return;
+   if(!g_risk_admission_ready && g_cfg.admission_guard_enabled) return;
 
    //--- Diagnostic Point 1: Throttled OnTick Heartbeat (every 60 seconds)
    static datetime s_last_tick_diag = 0;

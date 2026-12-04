@@ -38,6 +38,7 @@ struct PositionState
 PositionState g_positions[];
 bool g_position_state_faulted = false;
 bool g_position_registration_persisted=false;
+datetime g_admission_pause_until=0;
 
 #include <PositionRecovery.mqh>
 
@@ -48,9 +49,32 @@ void PositionManagerLatchStateFault(const string reason)
    g_position_state_faulted = true;
 }
 
+// Temporary admission pause for faults that may clear on a later retry.
+// This is deliberately separate from the hard state quarantine above:
+// unresolved exposure, ambiguous fills, missing stops, and ledger/journal
+// disagreement must never auto-expire.
+void PositionManagerPauseAdmission(const int minutes,const string reason)
+{
+   int safe_minutes=(minutes<1)?1:minutes;
+   datetime until=TimeCurrent()+safe_minutes*60;
+   if(until>g_admission_pause_until)
+   {
+      g_admission_pause_until=until;
+      LogMsg(LOG_WARN,"ADMISSION_PAUSE",StringFormat("until=%s minutes=%d reason=%s",
+             TimeToString(until,TIME_DATE|TIME_MINUTES|TIME_SECONDS),safe_minutes,reason));
+   }
+}
+
 bool PositionManagerAdmissionAllowed()
 {
-   return !g_position_state_faulted && !g_position_protection_repair_required;
+   if(g_position_state_faulted || g_position_protection_repair_required) return false;
+   if(g_admission_pause_until>0 && TimeCurrent()<g_admission_pause_until) return false;
+   if(g_admission_pause_until>0 && TimeCurrent()>=g_admission_pause_until)
+   {
+      LogMsg(LOG_INFO,"ADMISSION_PAUSE","retry window reached; rechecking admission");
+      g_admission_pause_until=0;
+   }
+   return true;
 }
 
 // A stable position identifier does not prove that the current broker

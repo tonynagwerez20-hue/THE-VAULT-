@@ -83,6 +83,7 @@ struct AmigoConfig
    string   bridge_inbox;
    string   bridge_outbox;
    int      stale_threshold_s;     // seconds
+   int      transient_admission_pause_minutes; // temporary retry pause for transient faults
 
    //--- Execution Mode Safety
    bool     shadow_only;           // true = SHADOW MODE (blocks live OrderSend calls)

@@ -92,6 +92,7 @@ input group "=== Bridge ==="
 input string InpBridgeInbox       = "Amigo_ext_in.txt";
 input string InpBridgeOutbox      = "Amigo_mkt_out.txt";
 input int    InpStaleThresholdSec = 120;
+input int    InpTransientAdmissionPauseMinutes = 30; // transient risk/update retry pause; hard state faults remain quarantined
 
 input group "=== ML (Phase 8 - disabled by default) ==="
 input bool   InpMLEnabled         = false;
@@ -323,6 +324,7 @@ int OnInit()
    g_cfg.bridge_inbox        = InpBridgeInbox;
    g_cfg.bridge_outbox       = InpBridgeOutbox;
    g_cfg.stale_threshold_s   = InpStaleThresholdSec;
+   g_cfg.transient_admission_pause_minutes = (InpTransientAdmissionPauseMinutes<1) ? 1 : InpTransientAdmissionPauseMinutes;
 
    if(!PositionStateOwnerAcquire(g_cfg))
    {
@@ -564,7 +566,8 @@ void OnTick()
       return; // transient account-wide contention is not ledger corruption
    if(!risk_update_ok)
    {
-      PositionManagerLatchStateFault("risk ledger update failed; new admission blocked");
+      PositionManagerPauseAdmission(g_cfg.transient_admission_pause_minutes,
+                                    "transient risk ledger update failure; retry scheduled");
       return;
    }
 

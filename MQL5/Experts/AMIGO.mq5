@@ -1130,6 +1130,14 @@ int OnClosedBar(const long opportunity_id)
    ti.risk_modifier    = reg_mod;
    ti.data_quality     = g_ext.data_quality | candidate_snap.data_quality;
 
+   // P0 identity chain: allocate the submission attempt before the first
+   // intent validation. ValidateIntent requires this field to be positive;
+   // assigning it only immediately before ExecuteIntent caused valid trades
+   // to be rejected as INVALID_INTENT_IDENTITY.
+   static long g_submission_attempt_counter = 0;
+   g_submission_attempt_counter++;
+   ti.submission_attempt_id = g_submission_attempt_counter;
+
    string vreason;
    if(!ValidateIntent(ti, g_cfg, vreason))
    {
@@ -1142,14 +1150,6 @@ int OnClosedBar(const long opportunity_id)
       LogMsg(LOG_WARN,"POSITION_CAPACITY","persistent position capacity reached; no new entry");
       return RISK_OP_REJECTED;
    }
-
-   //--- 12) Inject submission_attempt_id before ExecuteIntent call
-   // P0 identity chain: submission_attempt_id is a per-call counter that
-   // preserves submission identity across terminal restarts when combined
-   // with durable decision_id binding.
-   static long g_submission_attempt_counter = 0;
-   g_submission_attempt_counter++;
-   ti.submission_attempt_id = g_submission_attempt_counter;
 
    ExecutionResult er = ExecuteIntent(ti, lots, g_cfg, stop_dist,
                                       effective_risk_pct,risk_auto.max_allowed_distortion,atr);

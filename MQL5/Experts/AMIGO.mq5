@@ -43,6 +43,7 @@
 //--- Inputs
 input group "=== Execution Mode Safety ==="
 input bool   InpEnableTickPressure = false;      // Experimental proxy scoring; disabled by default
+input int    InpProxyStrictness    = 0;          // 0=soft (default), 1=balanced, 2=strict proxy vetoes
 input bool   InpInitializeRiskLedger = false;     // Explicit baseline only if no persistent ledger exists
 
 input group "=== Symbol & Timeframes ==="
@@ -318,6 +319,7 @@ int OnInit()
    g_cfg.ml_enabled          = InpMLEnabled;
    g_cfg.ml_model_path       = InpMLModelPath;
    g_cfg.tick_pressure_enabled = InpEnableTickPressure;
+   g_amigo_proxy_strictness    = (InpProxyStrictness<0) ? 0 : ((InpProxyStrictness>2) ? 2 : InpProxyStrictness);
    g_cfg.bridge_inbox        = InpBridgeInbox;
    g_cfg.bridge_outbox       = InpBridgeOutbox;
    g_cfg.stale_threshold_s   = InpStaleThresholdSec;

@@ -272,32 +272,32 @@ bool HorizonProxyAgreement(const FeatureSnapshot &f,const TopDownContext &td,
    if(!MathIsValidNumber(f.fusion) || !MathIsValidNumber(cfg.pressure_threshold) ||
       cfg.pressure_threshold<=0.0 || cfg.pressure_threshold>1.0)
       return false;
-   if(cfg.tick_pressure_enabled && (!f.footprint_available || f.footprint_observations<2 ||
+   if(cfg.tick_pressure_enabled && g_amigo_proxy_strictness>=2 && (!f.footprint_available || f.footprint_observations<2 ||
       !MathIsValidNumber(f.footprint_pressure) || MathAbs(f.footprint_pressure)>1.0))
    { reason="FROZEN_FOOTPRINT_UNAVAILABLE"; return false; }
    // Footprint pressure is correlated with delta: use as consistency veto,
    // never as an additional weighted vote. Applies to both strategies/horizons.
-   if(cfg.tick_pressure_enabled && (double)decision.direction*f.footprint_pressure<=-cfg.pressure_threshold)
+   if(cfg.tick_pressure_enabled && g_amigo_proxy_strictness>=2 && (double)decision.direction*f.footprint_pressure<=-cfg.pressure_threshold)
    { reason="FROZEN_FOOTPRINT_OPPOSES_ENTRY"; return false; }
-   if(cfg.tick_pressure_enabled && (double)decision.direction*f.fusion<=-cfg.pressure_threshold)
+   if(cfg.tick_pressure_enabled && g_amigo_proxy_strictness>=2 && (double)decision.direction*f.fusion<=-cfg.pressure_threshold)
    { reason="PROXY_PRESSURE_OPPOSES_ENTRY"; return false; }
    // Do not award extra points for correlated footprint events. Reject
    // contradictory divergence for continuation; MR can legitimately fade it.
-   if(cfg.tick_pressure_enabled && decision.hypothesis==HYP_CONTINUATION &&
+   if(cfg.tick_pressure_enabled && g_amigo_proxy_strictness>=1 && decision.hypothesis==HYP_CONTINUATION &&
       ((decision.direction==1 && f.footprint_divergence_bear) ||
        (decision.direction==-1 && f.footprint_divergence_bull)))
    { reason="FOOTPRINT_DIVERGENCE_AGAINST_CONTINUATION"; return false; }
-   if(cfg.tick_pressure_enabled && decision.hypothesis==HYP_CONTINUATION &&
+   if(cfg.tick_pressure_enabled && g_amigo_proxy_strictness>=2 && decision.hypothesis==HYP_CONTINUATION &&
       decision.horizon!=HORIZON_SCALPING && !f.footprint_persistent)
    { reason="FOOTPRINT_CONTINUATION_NOT_PERSISTENT"; return false; }
    // M1 persistence supports entry timing only, never the lifetime of a swing.
    // Scalp timing may use one observation; longer continuation horizons require
    // confirmation across at least two adjacent closed M1 observations.
-   if(cfg.tick_pressure_enabled && decision.hypothesis==HYP_CONTINUATION &&
+   if(cfg.tick_pressure_enabled && g_amigo_proxy_strictness>=2 && decision.hypothesis==HYP_CONTINUATION &&
       decision.horizon!=HORIZON_SCALPING &&
       (f.pressure_state!=decision.direction || f.persistence<2))
    { reason="PROXY_CONTINUATION_NOT_PERSISTENT"; return false; }
-   reason=cfg.tick_pressure_enabled ? "MT5_TICK_PROXY_AND_BROKER_TICK_VOLUME" : "BROKER_TICK_VOLUME_PRESSURE_DISABLED";
+   reason=cfg.tick_pressure_enabled ? (g_amigo_proxy_strictness==0 ? "PROXY_CONTEXT_SOFT" : "MT5_TICK_PROXY_AND_BROKER_TICK_VOLUME") : "BROKER_TICK_VOLUME_PRESSURE_DISABLED";
    return true;
 }
 
@@ -427,8 +427,22 @@ DecisionResult Decide(const StrategyScores &s, const RegimeState &rs,
    d.direction  = 0;
    d.hypothesis = HYP_NONE;
    d.horizon    = (ENUM_HORIZON)0;
-   d.best_score = MathMax(s.s_long, s.s_short);
-   d.margin     = MathAbs(s.s_long - s.s_short);
+   double long_primary=s.s_long;
+   double short_primary=s.s_short;
+   // Regime is the thesis selector. Structure/continuation owns trending and
+   // expansion regimes; mean reversion owns balanced/exhaustion regimes.
+   // The alternative remains available as a diagnostic, but cannot silently
+   // replace the regime's primary playbook.
+   if(rs.preferred==HYP_CONTINUATION)
+   {
+      long_primary=s.long_cont; short_primary=s.short_cont;
+   }
+   else if(rs.preferred==HYP_MEAN_REVERSION)
+   {
+      long_primary=s.long_mr; short_primary=s.short_mr;
+   }
+   d.best_score = MathMax(long_primary, short_primary);
+   d.margin     = MathAbs(long_primary - short_primary);
    d.confidence = Clip01((d.best_score - 0.50) / 0.40);
    d.reason     = "";
 
@@ -473,15 +487,15 @@ DecisionResult Decide(const StrategyScores &s, const RegimeState &rs,
    }
 
    //--- Direction and hypothesis selection
-   if(s.s_long >= s.s_short)
+   if(long_primary >= short_primary)
    {
       d.direction  = +1;
-      d.hypothesis = (s.long_cont >= s.long_mr) ? HYP_CONTINUATION : HYP_MEAN_REVERSION;
+      d.hypothesis = (rs.preferred!=HYP_NONE) ? rs.preferred : ((s.long_cont >= s.long_mr) ? HYP_CONTINUATION : HYP_MEAN_REVERSION);
    }
    else
    {
       d.direction  = -1;
-      d.hypothesis = (s.short_cont >= s.short_mr) ? HYP_CONTINUATION : HYP_MEAN_REVERSION;
+      d.hypothesis = (rs.preferred!=HYP_NONE) ? rs.preferred : ((s.short_cont >= s.short_mr) ? HYP_CONTINUATION : HYP_MEAN_REVERSION);
    }
 
    //--- Regime/hypothesis compatibility

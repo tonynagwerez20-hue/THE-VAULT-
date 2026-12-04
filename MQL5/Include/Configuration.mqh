@@ -93,5 +93,6 @@ struct AmigoConfig
 };
 
 AmigoConfig g_cfg;
+int g_amigo_proxy_strictness=0;
 
 #endif // AMIGO_INCLUDE_CONFIGURATION_MQH

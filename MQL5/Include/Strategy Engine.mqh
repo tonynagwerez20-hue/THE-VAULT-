@@ -466,8 +466,13 @@ DecisionResult Decide(const StrategyScores &s, const RegimeState &rs,
    // have already returned above; for plain REGIME_NO_TRADE, allow the
    // local continuation scores to reach horizon selection. The horizon
    // evaluator still decides whether intraday/scalp context is sufficient.
+   // An undecided higher-timeframe regime must not erase every valid lower-
+   // horizon setup. Allow either playbook to reach the independent horizon
+   // evaluator; its structure rules remain authoritative.
+   double local_playbook_score=MathMax(MathMax(s.long_cont,s.short_cont),
+                                       MathMax(s.long_mr,s.short_mr));
    bool local_horizon_fallback=(rs.regime==REGIME_NO_TRADE &&
-      MathMax(s.long_cont,s.short_cont)>=cfg.score_threshold);
+      local_playbook_score>=cfg.score_threshold);
    if(rs.regime == REGIME_NO_TRADE && !local_horizon_fallback)
    {
       d.action = ACTION_NO_TRADE;

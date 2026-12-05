@@ -906,7 +906,14 @@ int OnClosedBar(const long opportunity_id)
    }
 
    ENUM_HORIZON selected_horizon=(ENUM_HORIZON)0;
-   if(!SelectApprovedHorizon(td,dr,rs.regime,decision_boundary,selected_horizon))
+   // A qualified local fallback is treated as balanced only for horizon
+   // qualification. It does not bypass structure, score, news, or risk
+   // checks; it simply allows a valid mean-reversion setup through when the
+   // higher-timeframe classifier is undecided.
+   ENUM_REGIME horizon_regime=rs.regime;
+   if(rs.regime==REGIME_NO_TRADE && dr.reason=="LOCAL_HORIZON_FALLBACK")
+      horizon_regime=REGIME_BALANCED;
+   if(!SelectApprovedHorizon(td,dr,horizon_regime,decision_boundary,selected_horizon))
    {
       LogMissedOpportunity(decision_id,(ENUM_HORIZON)0,dr.hypothesis,dr.direction,dr.best_score,"NO_ELIGIBLE_HORIZON");
       LogDecision(decision_id,g_symbol,ACTION_NO_TRADE,rs.regime,dr.hypothesis,

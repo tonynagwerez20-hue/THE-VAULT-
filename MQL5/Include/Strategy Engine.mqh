@@ -461,7 +461,14 @@ DecisionResult Decide(const StrategyScores &s, const RegimeState &rs,
    }
 
    //--- Regime block
-   if(rs.regime == REGIME_NO_TRADE)
+   // A weak/insufficient higher-timeframe regime must not erase a valid
+   // lower-horizon structural opportunity. News and fatal data conditions
+   // have already returned above; for plain REGIME_NO_TRADE, allow the
+   // local continuation scores to reach horizon selection. The horizon
+   // evaluator still decides whether intraday/scalp context is sufficient.
+   bool local_horizon_fallback=(rs.regime==REGIME_NO_TRADE &&
+      MathMax(s.long_cont,s.short_cont)>=cfg.score_threshold);
+   if(rs.regime == REGIME_NO_TRADE && !local_horizon_fallback)
    {
       d.action = ACTION_NO_TRADE;
       d.reason = "REGIME_NO_TRADE";
@@ -507,7 +514,7 @@ DecisionResult Decide(const StrategyScores &s, const RegimeState &rs,
    }
 
    d.action = ACTION_TRADE;
-   d.reason = "OK";
+   d.reason = local_horizon_fallback ? "LOCAL_HORIZON_FALLBACK" : "OK";
    return d;
 }
 //+------------------------------------------------------------------+

@@ -518,7 +518,7 @@ ExecutionResult ExecuteIntent(const TradeIntent &ti, double lots,
    // authorized sizing. Missing values fail closed; a shared execution entry
    // point must not silently fall back to the unthrottled configuration risk.
    if(!MathIsValidNumber(authorized_risk_pct) || authorized_risk_pct<=0.0 ||
-      authorized_risk_pct>AMIGO_MAX_ESTIMATED_STOP_LOSS_PERCENT ||
+       authorized_risk_pct>cfg.max_risk_per_trade_pct ||
       !MathIsValidNumber(max_allowed_distortion) || max_allowed_distortion<=0.0)
    {
       r.risk_guard_blocked=true;
@@ -601,10 +601,10 @@ ExecutionResult ExecuteIntent(const TradeIntent &ti, double lots,
    }
    double request_stop_risk_pct = (-request_stop_profit / request_equity) * 100.0;
    if(!MathIsValidNumber(request_stop_risk_pct) ||
-      request_stop_risk_pct > AMIGO_MAX_ESTIMATED_STOP_LOSS_PERCENT)
+       request_stop_risk_pct > cfg.max_risk_per_trade_pct)
    {
       r.risk_guard_blocked = true;
-      r.comment = "FINAL_REQUEST_STOP_RISK_ABOVE_2PCT";
+       r.comment = "FINAL_REQUEST_STOP_RISK_ABOVE_CONFIGURED_CEILING";
       return r;
    }
    double request_target_risk=request_equity*(authorized_risk_pct/100.0);
@@ -634,10 +634,10 @@ ExecutionResult ExecuteIntent(const TradeIntent &ti, double lots,
    }
    double aggregate_risk_pct=(existing_account_stop_risk-request_stop_profit)/request_equity*100.0;
    if(!MathIsValidNumber(aggregate_risk_pct) ||
-      aggregate_risk_pct>AMIGO_MAX_ESTIMATED_STOP_LOSS_PERCENT)
+       aggregate_risk_pct>cfg.max_risk_per_trade_pct)
    {
       r.risk_guard_blocked=true;
-      r.comment="FINAL_AGGREGATE_AMIGO_STOP_RISK_ABOVE_2PCT";
+       r.comment="FINAL_AGGREGATE_AMIGO_STOP_RISK_ABOVE_CONFIGURED_CEILING";
       return r;
    }
 

@@ -11,7 +11,7 @@
 #include <Account Execution Engine.mqh>
 
 //--- Absolute Safety Ceilings (Hard Guardrails - Section 4 & 14)
-#define ABSOLUTE_MAX_RISK_PERCENT 2.00
+#define ABSOLUTE_MAX_RISK_PERCENT 100.00
 #define ABSOLUTE_MAX_DISTORTION   5.00
 
 //--- Spline Anchor Structure
@@ -348,7 +348,10 @@ AdaptiveRiskResult RiskControllerEvaluate(
    double configured_risk = g_cfg.risk_per_trade_pct;
    if(!MathIsValidNumber(configured_risk) || configured_risk<=0.0)
       configured_risk = res.base_risk_percent;
-   res.effective_risk_percent = MathMin(configured_risk, ABSOLUTE_MAX_RISK_PERCENT);
+   double configured_ceiling = g_cfg.max_risk_per_trade_pct;
+   if(!MathIsValidNumber(configured_ceiling) || configured_ceiling<=0.0)
+      configured_ceiling = 2.0;
+   res.effective_risk_percent = MathMin(configured_risk, configured_ceiling);
    res.risk_state = RISK_STATE_NORMAL;
 
    // Recompute Minimum Viable Equity with effective risk percent
@@ -380,11 +383,11 @@ AdaptiveRiskResult RiskControllerEvaluate(
    // 8. Absolute Risk Cap enforcement (Prompt §4)
    // The distortion policy must not override the absolute 2% exposure ceiling.
    double actual_risk_pct = (res.equity > 0.0) ? (res.minimum_lot_loss / res.equity * 100.0) : 0.0;
-   if(actual_risk_pct > (ABSOLUTE_MAX_RISK_PERCENT + 0.00001))
+   if(actual_risk_pct > (configured_ceiling + 0.00001))
    {
       res.risk_state    = RISK_STATE_UNSAFE;
       res.trade_allowed = false;
-      res.reason        = "ESTIMATED_STOP_RISK_ABOVE_2PCT";
+      res.reason        = "ESTIMATED_STOP_RISK_ABOVE_CONFIGURED_CEILING";
       return res;
    }
 

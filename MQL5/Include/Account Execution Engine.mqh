@@ -735,12 +735,12 @@ AccountExecutionEnvelope AccountExecutionEvaluate(
       return env;
    }
 
-   if(env.actual_risk_pct > AMIGO_MAX_ESTIMATED_STOP_LOSS_PERCENT)
+   if(env.actual_risk_pct > cfg.max_risk_per_trade_pct)
    {
       env.feasibility              = FEASIBILITY_RISK_LIMIT_BLOCKED;
       env.execution_classification = SIGNAL_VALID_ACCOUNT_INFEASIBLE;
       env.final_action             = ACTION_NO_TRADE;
-      env.reason                   = "ESTIMATED_STOP_RISK_ABOVE_2PCT";
+      env.reason                   = "ESTIMATED_STOP_RISK_ABOVE_CONFIGURED_CEILING";
       LogAccountExecutionDiagnostic(env);
       return env;
    }
@@ -761,12 +761,12 @@ AccountExecutionEnvelope AccountExecutionEvaluate(
    env.aggregate_stop_risk=env.existing_managed_stop_risk+env.actual_risk;
    env.aggregate_stop_risk_pct=env.aggregate_stop_risk/env.account.equity*100.0;
    if(!MathIsValidNumber(env.aggregate_stop_risk_pct) ||
-      env.aggregate_stop_risk_pct>AMIGO_MAX_ESTIMATED_STOP_LOSS_PERCENT)
+      env.aggregate_stop_risk_pct>cfg.max_risk_per_trade_pct)
    {
       env.feasibility              = FEASIBILITY_RISK_LIMIT_BLOCKED;
       env.execution_classification = SIGNAL_VALID_ACCOUNT_INFEASIBLE;
       env.final_action             = ACTION_NO_TRADE;
-      env.reason                   = "AGGREGATE_AMIGO_STOP_RISK_ABOVE_2PCT";
+      env.reason                   = "AGGREGATE_AMIGO_STOP_RISK_ABOVE_CONFIGURED_CEILING";
       LogAccountExecutionDiagnostic(env);
       return env;
    }

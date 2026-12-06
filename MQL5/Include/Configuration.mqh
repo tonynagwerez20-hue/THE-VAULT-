@@ -45,7 +45,8 @@ struct AmigoConfig
    int      regime_persistence;   // 2
 
    //--- Risk (per Math Spec S24)
-   double   risk_per_trade_pct;   // 0.5
+   double   risk_per_trade_pct;   // configured target risk
+   double   max_risk_per_trade_pct; // configurable normalized ceiling
    double   daily_loss_pct;       // 2.0
    double   total_dd_pct;         // disabled; daily loss stop is authoritative
    double   partial_rr;           // 2.0

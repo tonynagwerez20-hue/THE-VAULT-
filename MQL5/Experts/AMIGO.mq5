@@ -58,6 +58,7 @@ input ENUM_TIMEFRAMES InpTFExec   = PERIOD_M1;  // M1 execution and microstructu
 
 input group "=== Risk (starting research params) ==="
 input double InpRiskPerTrade      = 0.5;     // % per trade
+input double InpMaxRiskPerTradePct= 2.0;     // configurable normalized risk ceiling (%)
 input double InpDailyLossPct      = 2.0;     // % hard daily
 input double InpPartialRR         = 2.0;
 input double InpPartialFraction   = 0.50;
@@ -205,10 +206,15 @@ int OnInit()
    int norm_tib=(InpTIBThreshold>0)?InpTIBThreshold:100;
    int norm_bins=(InpProxyBinCount<4)?4:((InpProxyBinCount>200)?200:InpProxyBinCount);
    double norm_risk=(MathIsValidNumber(InpRiskPerTrade)&&InpRiskPerTrade>0.0)?InpRiskPerTrade:0.5;
-   if(norm_risk>2.0)
+   double norm_max_risk=(MathIsValidNumber(InpMaxRiskPerTradePct)&&InpMaxRiskPerTradePct>0.0)?InpMaxRiskPerTradePct:2.0;
+   if(norm_max_risk<norm_risk) norm_max_risk=norm_risk;
+   if(norm_max_risk>100.0) norm_max_risk=100.0;
+   if(norm_max_risk!=InpMaxRiskPerTradePct)
+      PrintFormat("[CONFIG_NORMALIZE] max risk ceiling %.4f -> %.4f",InpMaxRiskPerTradePct,norm_max_risk);
+   if(norm_risk>norm_max_risk)
    {
-      PrintFormat("[CONFIG_NORMALIZE] risk per trade %.4f -> 2.0 (hard exposure ceiling)",norm_risk);
-      norm_risk=2.0;
+      PrintFormat("[CONFIG_NORMALIZE] risk per trade %.4f -> %.4f (configured ceiling)",norm_risk,norm_max_risk);
+      norm_risk=norm_max_risk;
    }
    double norm_max_dist=(MathIsValidNumber(InpMaxAllowedDistortion))?InpMaxAllowedDistortion:5.0;
    if(norm_max_dist<1.0) norm_max_dist=1.0;
@@ -304,6 +310,7 @@ int OnInit()
    g_cfg.regime_hysteresis   = 0.10;
    g_cfg.regime_persistence  = 2;
    g_cfg.risk_per_trade_pct  = norm_risk;
+   g_cfg.max_risk_per_trade_pct = norm_max_risk;
    g_cfg.daily_loss_pct      = 2.0;
    // Total/account-wide DD lock is intentionally disabled.  The active
    // loss control for this EA is the 2% daily stop above.
@@ -1230,7 +1237,7 @@ int OnClosedBar(const long opportunity_id)
    if(!MathIsValidNumber(reconciled_equity) || reconciled_equity<=0.0 ||
       !AccountEstimatedStopRisk(reconciled_stop_risk,reconciled_risk_reason) ||
       !MathIsValidNumber(reconciled_stop_risk) ||
-      reconciled_stop_risk/reconciled_equity*100.0>AMIGO_MAX_ESTIMATED_STOP_LOSS_PERCENT)
+                                      reconciled_stop_risk/reconciled_equity*100.0>g_cfg.max_risk_per_trade_pct)
    {
       PositionManagerLatchStateFault("post-fill aggregate stop-risk verification failed: "+reconciled_risk_reason);
       return RISK_OP_UNCERTAIN;

@@ -693,7 +693,7 @@ AccountExecutionEnvelope AccountExecutionEvaluate(
             env.micro_fallback_active=true;
             env.execution_classification=SIGNAL_VALID_EXECUTABLE;
             env.reason="MICRO_FALLBACK_SIZING";
-            PrintFormat("[MICRO_FALLBACK] equity=%.2f confidence=%.3f volume=%.2f cap=%.2f",equity,setup_confidence,fallback_cap,fallback_cap);
+            PrintFormat("[MICRO_FALLBACK] equity=%.2f confidence=%.3f entry=%.5f stop=%.5f stop_distance=%.5f volume=%.2f estimated_risk=%.2f estimated_risk_pct=%.2f%%",equity,setup_confidence,entry,stop,env.stop_distance,fallback_cap,fallback_cap*env.risk_per_lot,(fallback_cap*env.risk_per_lot/equity)*100.0);
          }
          else
          {
@@ -746,6 +746,8 @@ AccountExecutionEnvelope AccountExecutionEvaluate(
    env.actual_risk     = -stop_profit;
    env.actual_risk_pct = env.actual_risk / env.account.equity * 100.0;
    env.risk_distortion = env.actual_risk / env.target_risk_amount;
+   if(env.micro_fallback_active)
+      PrintFormat("[MICRO_FALLBACK_RISK] entry=%.5f stop=%.5f stop_distance=%.5f volume=%.2f actual_risk=%.2f actual_risk_pct=%.2f%%",entry,stop,env.stop_distance,env.executable_volume,env.actual_risk,env.actual_risk_pct);
    if(!MathIsValidNumber(env.actual_risk) || env.actual_risk <= 0.0 ||
       !MathIsValidNumber(env.actual_risk_pct) ||
       !MathIsValidNumber(env.risk_distortion))

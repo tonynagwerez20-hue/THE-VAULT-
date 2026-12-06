@@ -205,6 +205,11 @@ int OnInit()
    int norm_tib=(InpTIBThreshold>0)?InpTIBThreshold:100;
    int norm_bins=(InpProxyBinCount<4)?4:((InpProxyBinCount>200)?200:InpProxyBinCount);
    double norm_risk=(MathIsValidNumber(InpRiskPerTrade)&&InpRiskPerTrade>0.0)?InpRiskPerTrade:0.5;
+   if(norm_risk>2.0)
+   {
+      PrintFormat("[CONFIG_NORMALIZE] risk per trade %.4f -> 2.0 (hard exposure ceiling)",norm_risk);
+      norm_risk=2.0;
+   }
    double norm_max_dist=(MathIsValidNumber(InpMaxAllowedDistortion))?InpMaxAllowedDistortion:5.0;
    if(norm_max_dist<1.0) norm_max_dist=1.0;
    if(norm_max_dist>5.0) norm_max_dist=5.0;

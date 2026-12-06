@@ -341,7 +341,14 @@ AdaptiveRiskResult RiskControllerEvaluate(
    }
 
    // 4. Effective Risk Percent (no drawdown throttle per approved policy)
-   res.effective_risk_percent = MathMin(res.base_risk_percent, ABSOLUTE_MAX_RISK_PERCENT);
+   // Respect the operator's configured per-trade risk when it is valid. The
+   // account-size spline remains the fallback, while the absolute exposure
+   // ceiling remains authoritative. This makes manual risk changes effective
+   // without allowing the EA to bypass its hard safety limit.
+   double configured_risk = g_cfg.risk_per_trade_pct;
+   if(!MathIsValidNumber(configured_risk) || configured_risk<=0.0)
+      configured_risk = res.base_risk_percent;
+   res.effective_risk_percent = MathMin(configured_risk, ABSOLUTE_MAX_RISK_PERCENT);
    res.risk_state = RISK_STATE_NORMAL;
 
    // Recompute Minimum Viable Equity with effective risk percent

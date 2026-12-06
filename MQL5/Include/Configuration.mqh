@@ -83,6 +83,8 @@ struct AmigoConfig
    string   bridge_inbox;
    string   bridge_outbox;
    int      stale_threshold_s;     // seconds
+   int      transient_admission_pause_minutes; // temporary retry pause for transient faults
+   bool     admission_guard_enabled; // retained lifecycle quarantine switch
 
    //--- Execution Mode Safety
    bool     shadow_only;           // true = SHADOW MODE (blocks live OrderSend calls)
@@ -93,5 +95,6 @@ struct AmigoConfig
 };
 
 AmigoConfig g_cfg;
+int g_amigo_proxy_strictness=0;
 
 #endif // AMIGO_INCLUDE_CONFIGURATION_MQH

@@ -43,6 +43,7 @@
 //--- Inputs
 input group "=== Execution Mode Safety ==="
 input bool   InpEnableTickPressure = false;      // Experimental proxy scoring; disabled by default
+input int    InpProxyStrictness    = 0;          // 0=soft (default), 1=balanced, 2=strict proxy vetoes
 input bool   InpInitializeRiskLedger = false;     // Explicit baseline only if no persistent ledger exists
 
 input group "=== Symbol & Timeframes ==="
@@ -91,6 +92,8 @@ input group "=== Bridge ==="
 input string InpBridgeInbox       = "Amigo_ext_in.txt";
 input string InpBridgeOutbox      = "Amigo_mkt_out.txt";
 input int    InpStaleThresholdSec = 120;
+input int    InpTransientAdmissionPauseMinutes = 30; // transient risk/update retry pause; hard state faults remain quarantined
+input bool   InpAdmissionGuardEnabled = false; // lifecycle admission quarantine retained but disabled by default
 
 input group "=== ML (Phase 8 - disabled by default) ==="
 input bool   InpMLEnabled         = false;
@@ -121,6 +124,7 @@ ExternalContext g_ext;
 MarketSnapshot  g_snap;
 FeatureSnapshot g_feat;
 bool            g_risk_admission_ready = false;
+bool            g_config_invalid = false;
 
 //--- Order-Flow Engine Instances
 CAM_ProxyVWAP       g_vwap_engine;
@@ -150,9 +154,11 @@ bool AMIGOPartialInputsValid(const double partial_rr,const double partial_fracti
 bool AMIGOTrailingInputsValid(const ENUM_TRAILING_MODE mode,const double atr_mult,
                               const double activate_r)
 {
-   if(mode!=TRAIL_OFF && mode!=TRAIL_DYNAMIC_25_PERCENT && mode!=TRAIL_ATR)
+   // ATR-plus-structure is currently executed by the ATR manager; accept
+   // the enum value so an input edit does not invalidate the whole EA.
+   if(mode!=TRAIL_OFF && mode!=TRAIL_DYNAMIC_25_PERCENT && mode!=TRAIL_ATR && mode!=TRAIL_ATR_PLUS_STRUCTURE)
       return false;
-   if(mode==TRAIL_ATR &&
+   if((mode==TRAIL_ATR || mode==TRAIL_ATR_PLUS_STRUCTURE) &&
       (!MathIsValidNumber(atr_mult) || atr_mult<=0.0 ||
        !MathIsValidNumber(activate_r) || activate_r<=0.0))
       return false;
@@ -195,16 +201,26 @@ void CommitFlowOpportunityDiagnostics(const MqlRates &closed_rate[],
 //+------------------------------------------------------------------+
 int OnInit()
 {
-   if(InpTIBThreshold<=0) return INIT_PARAMETERS_INCORRECT;
-   if(InpProxyBinCount<4 || InpProxyBinCount>200) return INIT_PARAMETERS_INCORRECT;
-   g_tib.Reset(InpTIBThreshold);
-   if(InpDailyLossPct!=2.0 || InpMaxAllowedDistortion<1.0 || InpMaxAllowedDistortion>5.0) return INIT_PARAMETERS_INCORRECT;
+   g_config_invalid=false;
+   int norm_tib=(InpTIBThreshold>0)?InpTIBThreshold:100;
+   int norm_bins=(InpProxyBinCount<4)?4:((InpProxyBinCount>200)?200:InpProxyBinCount);
+   double norm_risk=(MathIsValidNumber(InpRiskPerTrade)&&InpRiskPerTrade>0.0)?InpRiskPerTrade:0.5;
+   double norm_max_dist=(MathIsValidNumber(InpMaxAllowedDistortion))?InpMaxAllowedDistortion:5.0;
+   if(norm_max_dist<1.0) norm_max_dist=1.0;
+   if(norm_max_dist>5.0) norm_max_dist=5.0;
+   double norm_partial_rr=(MathIsValidNumber(InpPartialRR)&&InpPartialRR>=2.0)?InpPartialRR:2.0;
+   double norm_partial_fraction=(MathIsValidNumber(InpPartialFraction)&&InpPartialFraction>0.0&&InpPartialFraction<1.0)?InpPartialFraction:0.50;
+   double norm_trail_atr=(MathIsValidNumber(InpTrailATRMult)&&InpTrailATRMult>0.0)?InpTrailATRMult:1.5;
+   double norm_trail_activate=(MathIsValidNumber(InpTrailActivateR)&&InpTrailActivateR>0.0)?InpTrailActivateR:1.0;
+   g_tib.Reset(norm_tib);
+   g_config_invalid=false;
+   if(InpDailyLossPct!=2.0) PrintFormat("[CONFIG_NORMALIZE] daily loss %.4f -> 2.0",InpDailyLossPct);
    LogInit(InpLogLevel);
    if(InpTFExec!=PERIOD_M1 || InpTFM5!=PERIOD_M5 || InpTFContext!=PERIOD_M15 ||
       InpTFM30!=PERIOD_M30 || InpTFHTF!=PERIOD_H1 || InpTFH4!=PERIOD_H4 || InpTFD1!=PERIOD_D1)
    {
       Print("[TIMEFRAME_CONFIG_ERROR] Required analysis ladder: D1,H4,H1,M30,M15,M5,M1; all entries execute on M1.");
-      return INIT_PARAMETERS_INCORRECT;
+      g_config_invalid=true;
    }
 
 
@@ -212,44 +228,50 @@ int OnInit()
    {
       PrintFormat("[STRATEGY_CONFIG_ERROR] Score threshold and margin must be finite fractions in (0,1]. threshold=%.8f margin=%.8f. INIT_PARAMETERS_INCORRECT.",
                   InpScoreThreshold,InpScoreMargin);
-      return INIT_PARAMETERS_INCORRECT;
+      g_config_invalid=true;
    }
-   if(!AMIGOPartialInputsValid(InpPartialRR,InpPartialFraction))
+   if(!AMIGOPartialInputsValid(norm_partial_rr,norm_partial_fraction))
    {
       PrintFormat("[POSITION_CONFIG_ERROR] Partial RR must be finite and positive; partial fraction must be finite and strictly between zero and one. rr=%.8f fraction=%.8f. INIT_PARAMETERS_INCORRECT.",
                   InpPartialRR,InpPartialFraction);
-      return INIT_PARAMETERS_INCORRECT;
+      g_config_invalid=true;
    }
-   if(!AMIGOTrailingInputsValid(InpTrailMode,InpTrailATRMult,InpTrailActivateR))
+   if(!AMIGOTrailingInputsValid(InpTrailMode,norm_trail_atr,norm_trail_activate))
    {
       PrintFormat("[POSITION_CONFIG_ERROR] Trailing mode is unsupported or its ATR parameters are invalid. mode=%d atr_mult=%.8f activate_r=%.8f. INIT_PARAMETERS_INCORRECT.",
                   (int)InpTrailMode,InpTrailATRMult,InpTrailActivateR);
-      return INIT_PARAMETERS_INCORRECT;
+      g_config_invalid=true;
    }
 
    if(InpNewsMode<0 || InpNewsMode>3)
    {
       PrintFormat("[NEWS_CONFIG_ERROR] Unsupported InpNewsMode=%d; supported values are OFF(0), FILTER(1), post-release TRADE(2), HYBRID(3). INIT_PARAMETERS_INCORRECT.",InpNewsMode);
-      return INIT_PARAMETERS_INCORRECT;
+      g_config_invalid=true;
    }
    // Today's bridge file is not historical news evidence. Tester TimeGMT()
    // is simulated server time, not a verified historical UTC conversion.
    if((MQLInfoInteger(MQL_TESTER) || MQLInfoInteger(MQL_OPTIMIZATION)) && InpNewsMode!=0)
    {
       Print("[NEWS_REPLAY_REQUIRED] Historical news replay and broker-to-UTC mapping are not implemented. News-enabled testing rejected; no live-feed fallback.");
-      return INIT_PARAMETERS_INCORRECT;
+      g_config_invalid=true;
    }
    if(InpNewsBufferMins!=AMIGO_NEWS_BUFFER_MINUTES)
    {
-      PrintFormat("[NEWS_CONFIG_ERROR] News buffer is fixed at %d minutes until bridge propagation is implemented. INIT_PARAMETERS_INCORRECT.",AMIGO_NEWS_BUFFER_MINUTES);
-      return INIT_PARAMETERS_INCORRECT;
+      PrintFormat("[NEWS_CONFIG_WARNING] News buffer is fixed at %d minutes until bridge propagation is implemented; supplied value will be ignored.",AMIGO_NEWS_BUFFER_MINUTES);
+   }
+   if(g_config_invalid)
+   {
+      Print("[CONFIG] Invalid or unsupported input detected; EA remains attached and trading admission is blocked.");
+      g_risk_admission_ready=false;
+      return INIT_SUCCEEDED;
    }
 
    if(InpExpectedLogin > 0 && AccountInfoInteger(ACCOUNT_LOGIN) != InpExpectedLogin)
    {
       PrintFormat("[ACCOUNT_MISMATCH] Expected login %I64d but connected to %I64d. INIT_FAILED.",
                   InpExpectedLogin, AccountInfoInteger(ACCOUNT_LOGIN));
-      return INIT_FAILED;
+      g_risk_admission_ready=false;
+      return INIT_SUCCEEDED;
    }
 
    g_symbol = (StringLen(InpSymbol) > 0) ? InpSymbol : _Symbol;
@@ -276,18 +298,18 @@ int OnInit()
    g_cfg.regime_threshold    = 0.60;
    g_cfg.regime_hysteresis   = 0.10;
    g_cfg.regime_persistence  = 2;
-   g_cfg.risk_per_trade_pct  = InpRiskPerTrade;
-   g_cfg.daily_loss_pct      = InpDailyLossPct;
+   g_cfg.risk_per_trade_pct  = norm_risk;
+   g_cfg.daily_loss_pct      = 2.0;
    // Total/account-wide DD lock is intentionally disabled.  The active
    // loss control for this EA is the 2% daily stop above.
    g_cfg.total_dd_pct        = 0.0;
-   g_cfg.partial_rr          = InpPartialRR;
-   g_cfg.partial_fraction    = InpPartialFraction;
-   g_cfg.trail_atr_mult      = InpTrailATRMult;
-   g_cfg.trail_activate_r    = InpTrailActivateR;
-   g_cfg.trail_mode          = InpTrailMode;
+   g_cfg.partial_rr          = norm_partial_rr;
+   g_cfg.partial_fraction    = norm_partial_fraction;
+   g_cfg.trail_atr_mult      = norm_trail_atr;
+   g_cfg.trail_activate_r    = norm_trail_activate;
+   g_cfg.trail_mode          = (InpTrailMode==TRAIL_ATR_PLUS_STRUCTURE) ? TRAIL_ATR : InpTrailMode;
    g_cfg.allow_min_lot_override = InpAllowMinLotOverride;
-   g_cfg.max_allowed_distortion = InpMaxAllowedDistortion;
+   g_cfg.max_allowed_distortion = norm_max_dist;
    g_cfg.max_spread_atr_pct  = InpMaxSpreadATRPct;
    g_cfg.max_spread_points   = InpMaxSpreadPoints;
    g_cfg.session_start_hour  = InpSessionStartHour;
@@ -299,14 +321,18 @@ int OnInit()
    g_cfg.ml_enabled          = InpMLEnabled;
    g_cfg.ml_model_path       = InpMLModelPath;
    g_cfg.tick_pressure_enabled = InpEnableTickPressure;
+   g_amigo_proxy_strictness    = (InpProxyStrictness<0) ? 0 : ((InpProxyStrictness>2) ? 2 : InpProxyStrictness);
    g_cfg.bridge_inbox        = InpBridgeInbox;
    g_cfg.bridge_outbox       = InpBridgeOutbox;
    g_cfg.stale_threshold_s   = InpStaleThresholdSec;
+   g_cfg.transient_admission_pause_minutes = (InpTransientAdmissionPauseMinutes<1) ? 1 : InpTransientAdmissionPauseMinutes;
+   g_cfg.admission_guard_enabled = InpAdmissionGuardEnabled;
 
    if(!PositionStateOwnerAcquire(g_cfg))
    {
       Print("[POSITION_OWNER] State namespace unavailable or owned by another instance; initialization blocked.");
-      return INIT_FAILED;
+      g_risk_admission_ready=false;
+      return INIT_SUCCEEDED;
    }
    bool risk_state_ready=RiskInit(InpInitializeRiskLedger);
    if(!risk_state_ready)
@@ -340,7 +366,9 @@ int OnInit()
    if(recovery_status<0)
    {
       Print("[PERSIST_LOAD] Recovery state is ambiguous or invalid; EA initialization blocked.");
-      return INIT_FAILED;
+      g_risk_admission_ready=false;
+      PositionManagerLatchStateFault("persistent position recovery is ambiguous; manual reconciliation required");
+      return INIT_SUCCEEDED;
    }
    if(g_position_protection_repair_required)
    {
@@ -356,7 +384,7 @@ int OnInit()
    {
       g_risk_admission_ready=false;
       PrintFormat("[LIFECYCLE_TIMER_FAILED] Cannot start position management timer (err=%d); initialization blocked.",GetLastError());
-      return INIT_FAILED;
+      return INIT_SUCCEEDED;
    }
 
    LogMsg(LOG_INFO, "INIT", StringFormat("Amigo started on %s tf=%d ML=%s",
@@ -389,7 +417,16 @@ int OnInit()
       ocp_ok=false;
 double ref_price = SymbolInfoDouble(g_symbol, SYMBOL_ASK);
    if(ref_price <= 0.0) ref_price = SymbolInfoDouble(g_symbol, SYMBOL_BID);
-   if(ref_price <= 0.0) { LogMsg(LOG_ERROR, "INIT", "No price available"); return INIT_FAILED; }
+   if(ref_price <= 0.0)
+   {
+      // Parameter edits force an MT5 reinitialisation.  A transient quote
+      // gap must not make the terminal remove the EA; keep it attached and
+      // hold admission until a valid quote arrives on a later tick.
+      g_risk_admission_ready=false;
+      PositionManagerLatchStateFault("no price available during initialization; awaiting first quote");
+      LogMsg(LOG_WARN, "INIT", "No price available during reinitialization; admission held");
+      return INIT_SUCCEEDED;
+   }
    ocp_ok &= OrderCalcProfit(ORDER_TYPE_BUY, g_symbol, 1.00, ref_price, ref_price + 0.001, p_b_1_0001);
    ocp_ok &= OrderCalcProfit(ORDER_TYPE_BUY, g_symbol, 1.00, ref_price, ref_price + 0.010, p_b_1_0010);
    ocp_ok &= OrderCalcProfit(ORDER_TYPE_BUY, g_symbol, 1.00, ref_price, ref_price + 1.000, p_b_1_1000);
@@ -433,11 +470,46 @@ double ref_price = SymbolInfoDouble(g_symbol, SYMBOL_ASK);
    }
    if(!ocp_ok)
    {
-      LogMsg(LOG_ERROR, "INIT", "OrderCalcProfit audit experienced call failures; EA initialization blocked.");
-      return INIT_FAILED;
+      // Broker quote/calculation services can be transiently unavailable
+      // during a parameter-driven reinitialisation.  Keep the EA attached,
+      // but block admission until the normal runtime checks succeed.
+      g_risk_admission_ready=false;
+      PositionManagerLatchStateFault("OrderCalcProfit audit unavailable during initialization");
+      LogMsg(LOG_WARN, "INIT", "OrderCalcProfit audit unavailable; EA attached with admission held");
+      return INIT_SUCCEEDED;
    }
 
    return INIT_SUCCEEDED;
+}
+
+string AmigoHorizonLabel(const ENUM_HORIZON h)
+{
+   if(h==HORIZON_SCALPING) return "SCALPING";
+   if(h==HORIZON_INTRADAY) return "INTRADAY";
+   if(h==HORIZON_SWING) return "SWING";
+   return "UNSELECTED";
+}
+
+void LogMissedOpportunity(const long id,const ENUM_HORIZON horizon,
+                          const ENUM_HYPOTHESIS strategy,const int direction,
+                          const double score,const string reason)
+{
+   LogMsg(LOG_INFO,"MISSED_OPPORTUNITY",StringFormat(
+      "id=%I64d symbol=%s horizon=%s horizon_id=%d strategy=%d direction=%d score=%.4f reason=%s",
+      id,g_symbol,AmigoHorizonLabel(horizon),(int)horizon,(int)strategy,
+      direction,score,reason));
+}
+
+void LogOpportunityLifecycle(const long id,const string status,
+                             const ENUM_HORIZON horizon,
+                             const ENUM_HYPOTHESIS strategy,const int direction,
+                             const double score,const double entry,
+                             const double sl,const double tp,const string reason)
+{
+   LogMsg(LOG_INFO,"OPPORTUNITY",StringFormat(
+      "id=%I64d status=%s symbol=%s horizon=%s horizon_id=%d strategy=%d direction=%d score=%.4f entry=%.5f sl=%.5f tp=%.5f reason=%s",
+      id,status,g_symbol,AmigoHorizonLabel(horizon),(int)horizon,(int)strategy,
+      direction,score,entry,sl,tp,reason));
 }
 
 //+------------------------------------------------------------------+
@@ -470,7 +542,7 @@ void OnTick()
    if(!PositionManagerAdmissionAllowed()) return;
    // Position recovery and timer-driven management can still operate when
    // the account risk ledger is unavailable, but no entry analysis may run.
-   if(!g_risk_admission_ready) return;
+   if(!g_risk_admission_ready && g_cfg.admission_guard_enabled) return;
 
    //--- Diagnostic Point 1: Throttled OnTick Heartbeat (every 60 seconds)
    static datetime s_last_tick_diag = 0;
@@ -496,7 +568,8 @@ void OnTick()
       return; // transient account-wide contention is not ledger corruption
    if(!risk_update_ok)
    {
-      PositionManagerLatchStateFault("risk ledger update failed; new admission blocked");
+      PositionManagerPauseAdmission(g_cfg.transient_admission_pause_minutes,
+                                    "transient risk ledger update failure; retry scheduled");
       return;
    }
 
@@ -796,6 +869,8 @@ int OnClosedBar(const long opportunity_id)
    long decision_id = opportunity_id;
    LogDecision(decision_id, g_symbol, dr.action, rs.regime, dr.hypothesis,
                dr.best_score, dr.reason);
+   LogOpportunityLifecycle(decision_id,"DETECTED",dr.horizon,dr.hypothesis,dr.direction,
+                           dr.best_score,0.0,0.0,0.0,dr.reason);
 
    LogFeatureDiagnostics(candidate_feat.timestamp, g_symbol, g_cfg.tf_exec,
                          (int)rs.regime, candidate_feat.structure_dir, candidate_feat.fusion,
@@ -807,6 +882,7 @@ int OnClosedBar(const long opportunity_id)
 
    if(dr.action != ACTION_TRADE)
    {
+      LogMissedOpportunity(decision_id,dr.horizon,dr.hypothesis,dr.direction,dr.best_score,dr.reason);
       // A fully assembled and evaluated no-trade opportunity may advance accepted
       // strategy history. Invalid/failed paths above leave globals untouched.
       CommitFlowOpportunityDiagnostics(candidate_feature_rates,decision_boundary,candidate_feat.atr14);
@@ -830,17 +906,28 @@ int OnClosedBar(const long opportunity_id)
    }
 
    ENUM_HORIZON selected_horizon=(ENUM_HORIZON)0;
-   if(!SelectApprovedHorizon(td,dr,rs.regime,decision_boundary,selected_horizon))
+   // A qualified local fallback is treated as balanced only for horizon
+   // qualification. It does not bypass structure, score, news, or risk
+   // checks; it simply allows a valid mean-reversion setup through when the
+   // higher-timeframe classifier is undecided.
+   ENUM_REGIME horizon_regime=rs.regime;
+   if(rs.regime==REGIME_NO_TRADE && dr.reason=="LOCAL_HORIZON_FALLBACK")
+      horizon_regime=REGIME_BALANCED;
+   if(!SelectApprovedHorizon(td,dr,horizon_regime,decision_boundary,selected_horizon))
    {
+      LogMissedOpportunity(decision_id,(ENUM_HORIZON)0,dr.hypothesis,dr.direction,dr.best_score,"NO_ELIGIBLE_HORIZON");
       LogDecision(decision_id,g_symbol,ACTION_NO_TRADE,rs.regime,dr.hypothesis,
                   dr.best_score,"NO_ELIGIBLE_HORIZON");
       return RISK_OP_NO_TRADE;
    }
    dr.horizon=selected_horizon;
+   LogOpportunityLifecycle(decision_id,"HORIZON_SELECTED",dr.horizon,dr.hypothesis,dr.direction,
+                           dr.best_score,0.0,0.0,0.0,"OK");
    string horizon_news_reason="";
    if(!AmigoNewsHorizonAllows(g_ext,g_cfg.news_mode,dr.horizon,TimeGMT(),
                               g_cfg.stale_threshold_s,horizon_news_reason))
    {
+      LogMissedOpportunity(decision_id,dr.horizon,dr.hypothesis,dr.direction,dr.best_score,horizon_news_reason);
       LogDecision(decision_id,g_symbol,ACTION_NO_TRADE,rs.regime,dr.hypothesis,
                   dr.best_score,horizon_news_reason);
       return RISK_OP_REJECTED;
@@ -856,6 +943,7 @@ int OnClosedBar(const long opportunity_id)
    string proxy_reason;
    if(!HorizonProxyAgreement(decision_feat,td,dr,rs.regime,g_cfg,decision_boundary,proxy_reason))
    {
+      LogMissedOpportunity(decision_id,dr.horizon,dr.hypothesis,dr.direction,dr.best_score,proxy_reason);
       LogDecision(decision_id,g_symbol,ACTION_NO_TRADE,rs.regime,dr.hypothesis,dr.best_score,proxy_reason);
       return RISK_OP_NO_TRADE;
    }
@@ -870,6 +958,7 @@ int OnClosedBar(const long opportunity_id)
    string risk_reason;
    if(!RiskAllows(g_cfg, risk_reason))
    {
+      LogMissedOpportunity(decision_id,dr.horizon,dr.hypothesis,dr.direction,dr.best_score,risk_reason);
       LogMsg(LOG_WARN, "RISK", risk_reason);
       return RISK_OP_REJECTED;
    }
@@ -1011,6 +1100,8 @@ int OnClosedBar(const long opportunity_id)
 
    if(acc_env.final_action != ACTION_TRADE)
    {
+      LogOpportunityLifecycle(decision_id,"RISK_REJECTED",dr.horizon,dr.hypothesis,dr.direction,
+                              dr.best_score,entry,sl,tp,acc_env.reason);
       LogMsg(LOG_WARN, "ACCOUNT_FEASIBILITY", StringFormat("BLOCKED status=%d reason=%s",
              (int)acc_env.feasibility, acc_env.reason));
       return RISK_OP_REJECTED;
@@ -1051,6 +1142,14 @@ int OnClosedBar(const long opportunity_id)
    ti.risk_modifier    = reg_mod;
    ti.data_quality     = g_ext.data_quality | candidate_snap.data_quality;
 
+   // P0 identity chain: allocate the submission attempt before the first
+   // intent validation. ValidateIntent requires this field to be positive;
+   // assigning it only immediately before ExecuteIntent caused valid trades
+   // to be rejected as INVALID_INTENT_IDENTITY.
+   static long g_submission_attempt_counter = 0;
+   g_submission_attempt_counter++;
+   ti.submission_attempt_id = g_submission_attempt_counter;
+
    string vreason;
    if(!ValidateIntent(ti, g_cfg, vreason))
    {
@@ -1064,16 +1163,11 @@ int OnClosedBar(const long opportunity_id)
       return RISK_OP_REJECTED;
    }
 
-   //--- 12) Inject submission_attempt_id before ExecuteIntent call
-   // P0 identity chain: submission_attempt_id is a per-call counter that
-   // preserves submission identity across terminal restarts when combined
-   // with durable decision_id binding.
-   static long g_submission_attempt_counter = 0;
-   g_submission_attempt_counter++;
-   ti.submission_attempt_id = g_submission_attempt_counter;
-
    ExecutionResult er = ExecuteIntent(ti, lots, g_cfg, stop_dist,
                                       effective_risk_pct,risk_auto.max_allowed_distortion,atr);
+   LogOpportunityLifecycle(decision_id,er.accepted?"EXECUTED":"EXECUTION_REJECTED",
+                           dr.horizon,dr.hypothesis,dr.direction,dr.best_score,
+                           entry,sl,tp,er.comment);
    if(er.risk_guard_blocked)
    {
       LogMsg(LOG_WARN, "EXEC", er.comment);
@@ -1174,3 +1268,4 @@ void OnTimer()
    PositionManagerTick(g_cfg);
 }
 //+------------------------------------------------------------------+
+

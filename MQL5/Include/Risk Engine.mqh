@@ -656,10 +656,15 @@ bool RiskInit(const bool allow_explicit_bootstrap=false)
 bool RiskBeginOpportunity(const datetime boundary,long &decision_id)
 {
    decision_id=0;
-   if(!g_risk.initialized || !g_risk.persistence_ok || boundary<=0 ||
-      g_risk.last_opportunity_outcome==RISK_OP_RESERVED ||
-      g_risk.last_opportunity_outcome==RISK_OP_UNCERTAIN ||
-      boundary<=g_risk.last_opportunity_bar) return false;
+   if(!g_risk.initialized || !g_risk.persistence_ok || boundary<=0) return false;
+   // When the lifecycle admission guard is disabled, a stale/reserved record
+   // from an earlier tester pass must not suppress the new run indefinitely.
+   // Same-bar duplication is still rejected locally by AMIGO.g_last_bar_time.
+   bool relaxed_admission=!g_cfg.admission_guard_enabled;
+   if(!relaxed_admission &&
+      (g_risk.last_opportunity_outcome==RISK_OP_RESERVED ||
+       g_risk.last_opportunity_outcome==RISK_OP_UNCERTAIN ||
+       boundary<=g_risk.last_opportunity_bar)) return false;
    if(!RiskAcquireAccountLock()) return false;
    if(!RiskAccountRefresh())
    {
@@ -671,9 +676,10 @@ bool RiskBeginOpportunity(const datetime boundary,long &decision_id)
       g_risk.persistence_ok=false;
       return false; // retain the admission lock on an unreadable symbol opportunity ledger
    }
-   if(g_risk.last_opportunity_outcome==RISK_OP_RESERVED ||
-      g_risk.last_opportunity_outcome==RISK_OP_UNCERTAIN ||
-      boundary<=g_risk.last_opportunity_bar)
+   if(!relaxed_admission &&
+      (g_risk.last_opportunity_outcome==RISK_OP_RESERVED ||
+       g_risk.last_opportunity_outcome==RISK_OP_UNCERTAIN ||
+       boundary<=g_risk.last_opportunity_bar))
    {
       RiskReleaseAccountLock();
       return false;

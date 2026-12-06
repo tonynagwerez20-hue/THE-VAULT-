@@ -1044,7 +1044,10 @@ int OnClosedBar(const long opportunity_id)
    AdaptiveRiskResult risk_auto = RiskControllerEvaluate(g_symbol, entry, original_sl, g_cfg, g_risk.daily_locked);
    RiskControllerLogDiagnostic(risk_auto);
 
-   if(!risk_auto.trade_allowed)
+   bool micro_fallback_candidate=(g_cfg.micro_fallback_enabled &&
+      dr.confidence>=g_cfg.micro_fallback_confidence &&
+      risk_auto.reason=="MIN_LOT_UNSAFE");
+   if(!risk_auto.trade_allowed && !micro_fallback_candidate)
    {
       LogMsg(LOG_WARN, "RISK_AUTO_BLOCKED", StringFormat("status=%s reason=%s risk_budget=%.5f",
              (risk_auto.risk_state == RISK_STATE_DAILY_STOP) ? "DAILY_STOP" : "UNSAFE",

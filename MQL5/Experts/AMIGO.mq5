@@ -67,6 +67,8 @@ input double InpTrailActivateR    = 1.0;
 input ENUM_TRAILING_MODE InpTrailMode = TRAIL_DYNAMIC_25_PERCENT; // Trailing mode
 input bool   InpAllowMinLotOverride   = true;    // Allow min lot override up to max distortion
 input double InpMaxAllowedDistortion  = 5.0;     // Max allowed risk distortion (5.0 = 5x)
+input bool   InpEnableMicroFallbackSizing = false; // Explicit opt-in for micro-account fallback
+input double InpMicroFallbackConfidence   = 0.75;  // Minimum confidence for fallback sizing
 
 
 input group "=== Spread ==="
@@ -322,6 +324,8 @@ int OnInit()
    g_cfg.trail_mode          = (InpTrailMode==TRAIL_ATR_PLUS_STRUCTURE) ? TRAIL_ATR : InpTrailMode;
    g_cfg.allow_min_lot_override = InpAllowMinLotOverride;
    g_cfg.max_allowed_distortion = norm_max_dist;
+   g_cfg.micro_fallback_enabled = InpEnableMicroFallbackSizing;
+   g_cfg.micro_fallback_confidence = (MathIsValidNumber(InpMicroFallbackConfidence) && InpMicroFallbackConfidence>=0.0 && InpMicroFallbackConfidence<=1.0) ? InpMicroFallbackConfidence : 0.75;
    g_cfg.max_spread_atr_pct  = InpMaxSpreadATRPct;
    g_cfg.max_spread_points   = InpMaxSpreadPoints;
    g_cfg.session_start_hour  = InpSessionStartHour;
@@ -1098,7 +1102,7 @@ int OnClosedBar(const long opportunity_id)
 
    //--- 10) Account-Aware Execution Evaluation & Risk Sizing
    AccountExecutionEnvelope acc_env = AccountExecutionEvaluate(
-      g_symbol, dr.direction, entry, sl, tp, effective_risk_pct, g_cfg, dr.action, risk_auto.max_allowed_distortion
+      g_symbol, dr.direction, entry, sl, tp, effective_risk_pct, g_cfg, dr.action, risk_auto.max_allowed_distortion, dr.confidence
    );
 
    // Populate adaptive SL fields into execution envelope for diagnostics audit trail

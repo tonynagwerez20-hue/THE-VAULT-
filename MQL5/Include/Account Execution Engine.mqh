@@ -119,6 +119,7 @@ struct AccountExecutionEnvelope
    double   aggregate_stop_risk_pct;
    double   risk_distortion;
    double   required_margin;
+   bool     micro_fallback_active;
    
    //--- Adaptive Stop-Loss Envelope Tracking (Prompt §4, §5, §19)
    double                    original_sl;
@@ -499,7 +500,8 @@ AccountExecutionEnvelope AccountExecutionEvaluate(
    double target_risk_pct,
    const AmigoConfig &cfg,
    ENUM_ACTION strategy_proposed_action,
-   double max_allowed_distortion_override = 0.0
+   double max_allowed_distortion_override = 0.0,
+   double setup_confidence = 0.0
 )
 {
    AccountExecutionEnvelope env;
@@ -669,6 +671,41 @@ AccountExecutionEnvelope AccountExecutionEvaluate(
          env.feasibility              = FEASIBILITY_MIN_LOT_ACCOMMODATED;
          env.execution_classification = SIGNAL_VALID_EXECUTABLE;
       }
+      else if(cfg.micro_fallback_enabled && setup_confidence >= cfg.micro_fallback_confidence)
+      {
+         // Explicit small-account fallback. This is only reached after normal
+         // risk sizing fails on minimum-lot distortion. It never invents a
+         // volume below the broker grid and remains subject to margin checks.
+         double equity=env.account.equity;
+         double fallback_cap=0.01;
+         if(equity<100.0)
+            fallback_cap=(setup_confidence>=0.75) ? 0.02 : 0.01;
+         else if(equity<200.0)
+            fallback_cap=0.03;
+         else
+            fallback_cap=0.03 + MathFloor((equity-200.0)/100.0)*0.01;
+         fallback_cap=MathMin(fallback_cap,env.symbol_cap.volume_max);
+         fallback_cap=AccountVolumeFloorToStep(fallback_cap,env.symbol_cap.volume_step);
+         if(fallback_cap>=env.symbol_cap.volume_min_valid)
+         {
+            env.min_lot_status=MIN_LOT_ACCOMMODATED;
+            env.executable_volume=fallback_cap;
+            env.micro_fallback_active=true;
+            env.execution_classification=SIGNAL_VALID_EXECUTABLE;
+            env.reason="MICRO_FALLBACK_SIZING";
+            PrintFormat("[MICRO_FALLBACK] equity=%.2f confidence=%.3f volume=%.2f cap=%.2f",equity,setup_confidence,fallback_cap,fallback_cap);
+         }
+         else
+         {
+            env.min_lot_status=MIN_LOT_UNSAFE;
+            env.executable_volume=0.0;
+            env.execution_classification=SIGNAL_VALID_ACCOUNT_INFEASIBLE;
+            env.final_action=ACTION_NO_TRADE;
+            env.reason="MICRO_FALLBACK_VOLUME_INVALID";
+            LogAccountExecutionDiagnostic(env);
+            return env;
+         }
+      }
       else
       {
          // STATE C: MINIMUM-LOT UNSAFE
@@ -725,7 +762,7 @@ AccountExecutionEnvelope AccountExecutionEvaluate(
                                 max_allowed_distortion_override :
                                 ((cfg.max_allowed_distortion > 0.0) ?
                                  cfg.max_allowed_distortion : 1.0);
-   if(env.risk_distortion > final_max_distortion)
+   if(!env.micro_fallback_active && env.risk_distortion > final_max_distortion)
    {
       env.feasibility              = FEASIBILITY_MIN_LOT_UNSAFE;
       env.execution_classification = SIGNAL_VALID_ACCOUNT_INFEASIBLE;
@@ -735,7 +772,7 @@ AccountExecutionEnvelope AccountExecutionEvaluate(
       return env;
    }
 
-   if(env.actual_risk_pct > cfg.max_risk_per_trade_pct)
+   if(!env.micro_fallback_active && env.actual_risk_pct > cfg.max_risk_per_trade_pct)
    {
       env.feasibility              = FEASIBILITY_RISK_LIMIT_BLOCKED;
       env.execution_classification = SIGNAL_VALID_ACCOUNT_INFEASIBLE;
@@ -761,7 +798,7 @@ AccountExecutionEnvelope AccountExecutionEvaluate(
    env.aggregate_stop_risk=env.existing_managed_stop_risk+env.actual_risk;
    env.aggregate_stop_risk_pct=env.aggregate_stop_risk/env.account.equity*100.0;
    if(!MathIsValidNumber(env.aggregate_stop_risk_pct) ||
-      env.aggregate_stop_risk_pct>cfg.max_risk_per_trade_pct)
+      (!env.micro_fallback_active && env.aggregate_stop_risk_pct>cfg.max_risk_per_trade_pct))
    {
       env.feasibility              = FEASIBILITY_RISK_LIMIT_BLOCKED;
       env.execution_classification = SIGNAL_VALID_ACCOUNT_INFEASIBLE;

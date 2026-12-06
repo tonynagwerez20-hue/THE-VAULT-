@@ -70,6 +70,8 @@ struct AmigoConfig
    //--- Min Lot Risk Override
    bool     allow_min_lot_override; // false = strict EA risk cap; true = allow min lot override
    double   max_allowed_distortion; // e.g. 5.0 = allow up to 5x risk distortion
+   bool     micro_fallback_enabled; // explicit opt-in for small-account fallback sizing
+   double   micro_fallback_confidence; // minimum setup confidence for fallback
 
    //--- External context influence caps (per Math Spec S27)
    double   options_max_influence; // 0.10

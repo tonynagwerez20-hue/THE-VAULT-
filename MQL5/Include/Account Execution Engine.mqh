@@ -660,7 +660,11 @@ AccountExecutionEnvelope AccountExecutionEvaluate(
       double max_distortion = (max_allowed_distortion_override > 0.0) ? max_allowed_distortion_override :
                               ((cfg.max_allowed_distortion > 0.0) ? cfg.max_allowed_distortion : 1.0);
 
-      if(cfg.allow_min_lot_override && distortion <= max_distortion)
+      // Priority: an explicitly enabled micro-account fallback is evaluated
+      // before the general distortion accommodation. The fallback keeps the
+      // already-selected structural/adaptive stop and changes only volume.
+      if(cfg.allow_min_lot_override && distortion <= max_distortion &&
+         !(cfg.micro_fallback_enabled && setup_confidence >= cfg.micro_fallback_confidence))
       {
          // STATE B: MINIMUM-LOT ACCOMMODATED
          env.min_lot_status           = MIN_LOT_ACCOMMODATED;

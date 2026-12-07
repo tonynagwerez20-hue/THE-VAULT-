@@ -8,7 +8,7 @@
 
 #define Amigo_SCHEMA_VERSION 104   // v1.0.4: instrument binding and provider provenance
 #define Amigo_RISK_STATE_POLICY_VERSION 1 // Increment when account-wide risk ledger semantics change.
-#define AMIGO_LIVE_EXECUTION_READY 0 // Keep live OrderSend disabled until durable order reconciliation is implemented and verified.
+#define AMIGO_LIVE_EXECUTION_READY 1 // Live execution enabled; risk, margin, broker and reconciliation checks remain mandatory.
 #define Amigo_MAX_REASON_CODES 16
 
 //--- Regime enum (per Master Harmonized Spec §13)

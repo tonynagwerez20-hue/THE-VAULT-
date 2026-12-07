@@ -689,6 +689,24 @@ AccountExecutionEnvelope AccountExecutionEvaluate(
          else
             fallback_cap=0.03 + MathFloor((equity-200.0)/100.0)*0.01;
          fallback_cap=MathMin(fallback_cap,env.symbol_cap.volume_max);
+
+         // The account-size schedule is only an upper bound.  It must never
+         // override the configured risk budget: the stop distance and the
+         // broker's tick-value model determine the largest safe volume.
+         double risk_limited_cap=(env.risk_per_lot>0.0 &&
+                                  MathIsValidNumber(env.target_risk_amount)) ?
+                                  (env.target_risk_amount/env.risk_per_lot) : 0.0;
+         if(risk_limited_cap<=0.0 || !MathIsValidNumber(risk_limited_cap))
+         {
+            env.min_lot_status=MIN_LOT_UNSAFE;
+            env.executable_volume=0.0;
+            env.execution_classification=SIGNAL_VALID_ACCOUNT_INFEASIBLE;
+            env.final_action=ACTION_NO_TRADE;
+            env.reason="MICRO_FALLBACK_RISK_LIMIT_UNAVAILABLE";
+            LogAccountExecutionDiagnostic(env);
+            return env;
+         }
+         fallback_cap=MathMin(fallback_cap,risk_limited_cap);
          fallback_cap=AccountVolumeFloorToStep(fallback_cap,env.symbol_cap.volume_step);
          if(fallback_cap>=env.symbol_cap.volume_min_valid)
          {
@@ -697,7 +715,7 @@ AccountExecutionEnvelope AccountExecutionEvaluate(
             env.micro_fallback_active=true;
             env.execution_classification=SIGNAL_VALID_EXECUTABLE;
             env.reason="MICRO_FALLBACK_SIZING";
-            PrintFormat("[MICRO_FALLBACK] equity=%.2f confidence=%.3f entry=%.5f stop=%.5f stop_distance=%.5f volume=%.2f estimated_risk=%.2f estimated_risk_pct=%.2f%%",equity,setup_confidence,entry,stop,env.stop_distance,fallback_cap,fallback_cap*env.risk_per_lot,(fallback_cap*env.risk_per_lot/equity)*100.0);
+            PrintFormat("[MICRO_FALLBACK] equity=%.2f confidence=%.3f entry=%.5f stop=%.5f stop_distance=%.5f volume=%.2f estimated_risk=%.2f estimated_risk_pct=%.2f%% risk_limited_cap=%.4f",equity,setup_confidence,entry,stop,env.stop_distance,fallback_cap,fallback_cap*env.risk_per_lot,(fallback_cap*env.risk_per_lot/equity)*100.0,risk_limited_cap);
          }
          else
          {

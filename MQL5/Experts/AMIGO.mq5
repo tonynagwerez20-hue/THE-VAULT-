@@ -1057,6 +1057,13 @@ int OnClosedBar(const long opportunity_id)
 
    //--- Apply Authoritative Regime Risk Modifier (Workstream A Integration)
    double reg_mod = rs.risk_modifier;
+   // A qualified local fallback intentionally reclassifies an undecided
+   // higher-timeframe regime as balanced for horizon qualification. Keep the
+   // same policy at risk sizing; do not let the original undecided regime's
+   // zero modifier erase a setup that already passed the fallback rules.
+   if(dr.reason=="LOCAL_HORIZON_FALLBACK" &&
+      rs.regime!=REGIME_BALANCED && (!MathIsValidNumber(reg_mod) || reg_mod<0.10))
+      reg_mod=0.80;
    if(reg_mod < 0.10 || reg_mod > 1.00 || !MathIsValidNumber(reg_mod))
    {
       // Never turn an invalid/zero regime modifier into full risk. A zero

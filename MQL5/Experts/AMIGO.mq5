@@ -929,7 +929,8 @@ int OnClosedBar(const long opportunity_id)
    ENUM_REGIME horizon_regime=rs.regime;
    if(rs.regime==REGIME_NO_TRADE && dr.reason=="LOCAL_HORIZON_FALLBACK")
       horizon_regime=REGIME_BALANCED;
-   if(!SelectApprovedHorizon(td,dr,horizon_regime,decision_boundary,selected_horizon))
+   if(!SelectApprovedHorizon(td,dr,horizon_regime,decision_boundary,selected_horizon,
+                             dr.reason=="LOCAL_HORIZON_FALLBACK"))
    {
       LogMissedOpportunity(decision_id,(ENUM_HORIZON)0,dr.hypothesis,dr.direction,dr.best_score,"NO_ELIGIBLE_HORIZON");
       LogDecision(decision_id,g_symbol,ACTION_NO_TRADE,rs.regime,dr.hypothesis,

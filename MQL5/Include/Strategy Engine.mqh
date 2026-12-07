@@ -38,7 +38,8 @@ struct DecisionResult
 // Supports qualified countertrend scalps when setup+entry support direction.
 bool SelectApprovedHorizon(const TopDownContext &td,const DecisionResult &decision,
                            const ENUM_REGIME regime,const datetime boundary,
-                           ENUM_HORIZON &horizon)
+                           ENUM_HORIZON &horizon,
+                           const bool relaxed_local_fallback=false)
 {
    horizon=(ENUM_HORIZON)0;
    if(!td.complete || boundary<=0 || td.asof_boundary!=boundary ||
@@ -64,7 +65,8 @@ bool SelectApprovedHorizon(const TopDownContext &td,const DecisionResult &decisi
    }
 
    // Evaluate Scalp horizon (lowest priority, allows countertrend)
-   if(EvaluateHorizonForTrend(td, decision.direction, decision.hypothesis, regime, HORIZON_SCALPING))
+   if(EvaluateHorizonForTrend(td, decision.direction, decision.hypothesis, regime, HORIZON_SCALPING,
+                              relaxed_local_fallback))
    {
       horizon=HORIZON_SCALPING;
       return true;
@@ -76,7 +78,8 @@ bool SelectApprovedHorizon(const TopDownContext &td,const DecisionResult &decisi
 // Helper: evaluate a specific horizon based on its TF groups and directional bias
 bool EvaluateHorizonForTrend(const TopDownContext &td, const int direction,
                              const ENUM_HYPOTHESIS hypothesis, const ENUM_REGIME regime,
-                             const ENUM_HORIZON horizon)
+                             const ENUM_HORIZON horizon,
+                             const bool relaxed_local_fallback=false)
 {
    int d=direction; // Use explicit direction from decision
    if(d!=1 && d!=-1) return false; // Invalid direction
@@ -128,7 +131,7 @@ bool EvaluateHorizonForTrend(const TopDownContext &td, const int direction,
          // At least 2 of setup TFs should support direction
          int support=0;
          for(int i=0;i<setup_count;i++) if(setup_dirs[i]==d || setup_dirs[i]==0) support++;
-         setup_ok=(support>=2);
+         setup_ok=(support>=2 || (relaxed_local_fallback && horizon==HORIZON_SCALPING && support>=1));
       }
       else if(setup_count==1)
       {

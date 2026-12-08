@@ -1,6 +1,6 @@
 # THE-VAULT / AMIGO 
 
-The Vault is the collaboration home for AlgoMind and its AMIGO XAUUSD system. The verified rebuild is in `AMIGO_REBUILD_DELIVERY_20261120/`.
+The Vault is the collaboration home for Amigo and its AMIGO XAUUSD system. The verified rebuild is in `AMIGO_REBUILD_DELIVERY_20261120/`.
 
 ## Start here
 

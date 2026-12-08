@@ -17,7 +17,7 @@ while ($true) {
 
    if ($null -eq $file) {
       Write-Host "[$(Get-Date -Format HH:mm:ss)] No terminal log found." -ForegroundColor Yellow
-      Start-Sleep -Seconds $PollSeconds
+      Start-Sleep -Milliseconds $PollMilliseconds
       continue
    }
 
@@ -43,6 +43,5 @@ while ($true) {
             Write-Host $line -ForegroundColor $color
          }
       }
-   }
    Start-Sleep -Milliseconds $PollMilliseconds
 }

@@ -80,7 +80,11 @@ bool ReconCommitOne(const int stmt)
    int changed=0;
    bool ok=query!=INVALID_HANDLE && DatabaseRead(query) && DatabaseColumnInteger(query,0,changed);
    if(query!=INVALID_HANDLE) DatabaseFinalize(query);
-   if(!ok || changed!=1 || !DatabaseTransactionCommit(g_recon_db)) return ReconJournalFail();
+   // UPSERTs used by callback evidence can legitimately be idempotent: an
+   // identical callback may produce changes()==0 while still completing the
+   // SQL statement successfully.  Treat the committed no-op as healthy;
+   // verification immediately after each write remains authoritative.
+   if(!ok || changed<0 || !DatabaseTransactionCommit(g_recon_db)) return ReconJournalFail();
    return true;
 }
 
